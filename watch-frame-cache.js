@@ -67,8 +67,27 @@ class WatchFrameCache {
     this.pump();
   }
 
+  suspend() {
+    this.suspended = true;
+    this.queue = [];
+    for (const job of this.pending.values()) job.controller.abort();
+    for (const [index, image] of this.frames) {
+      if (index !== this.displayed) {
+        image.close?.();
+        this.frames.delete(index);
+      }
+    }
+    this.compressed.clear();
+    this.compressedBytes = 0;
+  }
+
+  resume() {
+    this.suspended = false;
+    this.pump();
+  }
+
   pump() {
-    if (!this.ready) return;
+    if (!this.ready || this.suspended) return;
     for (const index of this.queue) {
       if (this.pending.size >= this.concurrency) break;
       const failure = this.failed.get(index);
@@ -116,6 +135,7 @@ class WatchFrameCache {
       this.compressed.set(index, data);
     } else {
       data = await this.fetchPacket(index, job.controller.signal);
+      if (job.controller.signal.aborted) throw new Error('Source frame no longer needed');
       this.compressed.set(index, data);
       this.compressedBytes += data.byteLength;
       while (this.compressedBytes > this.compressedLimit) {

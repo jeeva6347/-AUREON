@@ -7,8 +7,9 @@
   <link rel="preload" as="image" href="assets/hero-placeholder.webp" fetchpriority="high">
   <link rel="preload" as="image" href="assets/hero.webp">
   <link rel="stylesheet" href="style.css?v=15">
-  <script src="watch-frame-cache.js?v=17" defer></script>
-  <script src="watch.js?v=14" defer></script>
+  <script src="watch-frame-cache.js?v=18" defer></script>
+  <script src="watch-video-renderer.js?v=18" defer></script>
+  <script src="watch.js?v=19" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -31,7 +32,7 @@
     <section class="tour" id="experience" aria-label="Explore the watch">
       <div class="stage">
         <div class="watch-view">
-          <img id="watch-opening" src="assets/watch-native/000.webp" alt="" width="1920" height="1080" loading="lazy" fetchpriority="low">
+          <img id="watch-opening" src="assets/watch-native/000.webp" alt="" width="1920" height="1080" loading="eager" fetchpriority="low">
           <canvas id="watch-preview" width="1920" height="1080" role="img" aria-label="Watch images controlled by scrolling">Watch images controlled by scrolling.</canvas>
         </div>
         <div class="story">

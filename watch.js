@@ -24,20 +24,37 @@ const sourceHeight = 1080;
 const sourceAspect = sourceWidth / sourceHeight;
 const dprLimit = (navigator.deviceMemory || 4) <= 4 ? 1.5 : 2;
 const cache = new WatchFrameCache(scheduleRender);
+const videoRenderer = new WatchVideoRenderer({
+  onReady: scheduleRender,
+  getDisplayed: () => displayed,
+  onFrame: (index, image) => drawFrame({ index, image }),
+  onActivate: () => {
+    preview.dataset.renderer = 'video';
+    cache.suspend();
+    if (redraw) videoRenderer.redraw(displayed);
+    videoRenderer.request(Math.round(target));
+  },
+  onFallback: () => {
+    preview.dataset.renderer = 'frames';
+    cache.resume();
+    queueFrames();
+    scheduleRender();
+  },
+});
 let target = 0;
-let playhead = 0;
 let displayed = -1;
-let lastRender;
 let lastInput;
 let scrollDirection = 1;
 let scrollVelocity = 0;
 let framesPrepared = false;
 let redraw = false;
+let outputSize;
 let renderRequest = 0;
 let scrollEnabled = false;
 let motionOverride = false;
 let currentChapter = -1;
-let scrollUpdate = 0;
+let readScroll = false;
+let uiFrame = -1;
 let transition;
 
 const frameObserver = new IntersectionObserver(entries => {
@@ -49,6 +66,7 @@ function prepareFrames() {
   framesPrepared = true;
   frameObserver.disconnect();
   cache.prepare();
+  videoRenderer.prepare();
   queueFrames();
   scheduleRender();
 }
@@ -80,15 +98,15 @@ function jumpTo(position) {
   updateFrame(position);
 }
 
-function syncScroll() {
-  scrollUpdate = 0;
+function syncScroll(schedule = true) {
   if (!scrollEnabled) return;
   const progress = -tour.getBoundingClientRect().top / scrollDistance();
-  updateFrame(Math.max(0, Math.min(lastFrame, progress * lastFrame)));
+  updateFrame(Math.max(0, Math.min(lastFrame, progress * lastFrame)), schedule);
 }
 
 function scheduleScroll() {
-  if (!scrollUpdate) scrollUpdate = requestAnimationFrame(syncScroll);
+  readScroll = true;
+  scheduleRender();
 }
 
 function updateMode() {
@@ -99,7 +117,7 @@ function updateMode() {
   syncScroll();
 }
 
-function updateFrame(position) {
+function updateFrame(position, schedule = true) {
   const now = performance.now();
   const delta = position - target;
   if (delta) {
@@ -109,6 +127,8 @@ function updateFrame(position) {
   }
   target = position;
   const frame = Math.round(target);
+  if (frame === uiFrame) return;
+  uiFrame = frame;
   const progress = Math.round(frame / lastFrame * 100) + '%';
   timeline.value = frame;
   timeline.style.setProperty('--position', progress);
@@ -140,63 +160,68 @@ function updateFrame(position) {
     }
   }
   queueFrames();
-  scheduleRender();
+  if (schedule) {
+    if (videoRenderer.state === 'active') videoRenderer.request(frame);
+    else scheduleRender();
+  }
 }
 
 function queueFrames() {
-  if (!framesPrepared) return;
+  if (!framesPrepared || videoRenderer.state === 'active') return;
   const goal = Math.round(target);
-  const position = Math.round(playhead);
   const direction = scrollDirection;
   const lead = Math.max(2, Math.min(18, Math.round(scrollVelocity * 85)));
   cache.prioritize([
-    goal, goal + direction * lead, position, goal + direction * 2,
-    goal + direction, goal - direction, position + direction,
+    goal, goal + direction * lead, goal + direction * 2,
+    goal + direction, goal - direction,
     goal + direction * 4, goal - direction * 2,
   ].filter(index => index >= 0 && index <= lastFrame));
 }
 
 function scheduleRender() {
-  if (!renderRequest && framesPrepared) renderRequest = requestAnimationFrame(render);
+  if (!renderRequest && (readScroll || framesPrepared)) renderRequest = requestAnimationFrame(render);
 }
 
-function render(now) {
+function render() {
   renderRequest = 0;
-  const dt = Math.min(50, now - (lastRender ?? now - 16.7));
-  lastRender = now;
-  const remaining = target - playhead;
-  playhead = Math.abs(remaining) < .35 || !scrollEnabled
-    ? target
-    : playhead + remaining * (1 - Math.exp(-dt / 54));
-  const wanted = Math.round(playhead);
+  if (readScroll) {
+    readScroll = false;
+    syncScroll(false);
+  }
+  if (!framesPrepared) return;
+  const wanted = Math.round(target);
+  if (videoRenderer.state === 'active') {
+    if (redraw) videoRenderer.redraw(displayed);
+    videoRenderer.request(wanted);
+    return;
+  }
   const candidate = cache.closest(wanted);
   if (candidate && (displayed < 0 || Math.abs(candidate.index - wanted) < Math.abs(displayed - wanted))) {
     drawFrame(candidate);
   } else if (redraw && cache.frames.has(displayed)) {
     drawFrame({ index: displayed, image: cache.frames.get(displayed) });
   }
-  if (playhead !== target) {
-    queueFrames();
-    scheduleRender();
-  } else {
-    lastRender = undefined;
-  }
+  if (videoRenderer.state === 'priming' && displayed >= 0) videoRenderer.request(displayed);
 }
 
 function drawFrame({ index, image }) {
-  const bounds = preview.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return;
-  const scale = Math.min(devicePixelRatio || 1, dprLimit);
-  const width = Math.min(sourceWidth, Math.ceil(Math.max(bounds.width, bounds.height * sourceAspect) * scale));
-  const height = Math.round(width / sourceAspect);
+  if (redraw || !outputSize) {
+    const bounds = preview.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const scale = Math.min(devicePixelRatio || 1, dprLimit);
+    const width = Math.min(sourceWidth, Math.ceil(Math.max(bounds.width, bounds.height * sourceAspect) * scale));
+    outputSize = { width, height: Math.round(width / sourceAspect) };
+  }
+  const { width, height } = outputSize;
   if (preview.width !== width || preview.height !== height) {
     preview.width = width;
     preview.height = height;
   }
   previewContext.drawImage(image, 0, 0, width, height);
   preview.dataset.frame = index;
-  preview.dataset.sourceWidth = image.width;
-  preview.dataset.sourceHeight = image.height;
+  preview.dataset.sourceWidth = image.videoWidth || image.width;
+  preview.dataset.sourceHeight = image.videoHeight || image.height;
+  preview.dataset.renderer = videoRenderer.state === 'active' ? 'video' : 'frames';
   displayed = index;
   cache.displayed = index;
   redraw = false;
