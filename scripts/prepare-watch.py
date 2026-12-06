@@ -35,6 +35,15 @@ def main():
         'packets': [[int(packet['pos']), int(packet['size'])] for packet in packets],
     }
     (root / 'assets/watch-index.json').write_text(json.dumps(manifest, separators=(',', ':')) + '\n', encoding='utf-8')
+    output = root / 'assets/watch-packets'
+    output.mkdir(exist_ok=True)
+    with source.open('rb') as stream_file:
+        for index, (offset, size) in enumerate(manifest['packets']):
+            stream_file.seek(offset)
+            packet = stream_file.read(size)
+            if len(packet) != size:
+                raise ValueError(f'Incomplete source packet {index}')
+            (output / f'{index:03d}.bin').write_bytes(packet)
     if not args.index_only:
         output = root / 'assets/watch-native'
         output.mkdir(exist_ok=True)

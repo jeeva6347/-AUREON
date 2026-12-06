@@ -58,6 +58,12 @@ class WatchFrameCache {
         job.controller.abort();
       }
     }
+    if (!this.frames.has(target) && !this.pending.has(target) && this.pending.size >= this.concurrency) {
+      const queued = [...this.pending.entries()]
+        .filter(([, job]) => !job.decoding && !job.controller.signal.aborted);
+      queued.sort(([a], [b]) => Math.abs(b - target) - Math.abs(a - target));
+      if (queued.length && Math.abs(queued[0][0] - target) >= 4) queued[0][1].controller.abort();
+    }
     this.pump();
   }
 
@@ -137,21 +143,13 @@ class WatchFrameCache {
   }
 
   async fetchPacket(index, signal) {
-    const [offset, size] = this.source.packets[index];
-    const response = await fetch('assets/watch.mp4?native=1', {
-      headers: { Range: 'bytes=' + offset + '-' + (offset + size - 1) },
+    const size = this.source.packets[index][1];
+    const url = 'assets/watch-packets/' + String(index).padStart(3, '0') + '.bin';
+    const response = await fetch(url, {
+      priority: index === this.queue[0] ? 'high' : 'low',
       signal: this.withTimeout(signal, 6500),
     });
-    if (response.status !== 206) {
-      response.body?.cancel().catch(() => {});
-      this.disableDecoder(new Error('Source byte ranges unavailable'));
-      throw new Error('Source byte ranges unavailable');
-    }
-    const expectedRange = 'bytes ' + offset + '-' + (offset + size - 1) + '/';
-    if (!response.headers.get('Content-Range')?.startsWith(expectedRange)) {
-      response.body?.cancel().catch(() => {});
-      throw new Error('Unexpected source frame range');
-    }
+    if (!response.ok) throw new Error('Source frame packet unavailable');
     const data = await response.arrayBuffer();
     if (data.byteLength !== size) throw new Error('Incomplete source frame');
     return data;
