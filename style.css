@@ -122,7 +122,7 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
   background: #080807 url('assets/poster.jpg') center / contain no-repeat;
 }
 #watch-detail { z-index: 2; height: auto; pointer-events: none; }
-.watch-view [hidden] { display: none; }
+#watch-detail[hidden] { display: none; }
 .is-scrollable .watch-view :is(#watch-preview, #watch-detail) { width: min(100%, calc(100cqh * 16 / 9)); }
 #status { position: absolute; z-index: 3; bottom: 0; left: 0; margin: 0; background: var(--stage); color: var(--gold); font-size: 12px; }
 .story { grid-area: story; align-self: center; }
