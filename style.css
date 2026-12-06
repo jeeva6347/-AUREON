@@ -93,7 +93,7 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
 .hero .eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
 .hero .eyebrow::before { content: ''; width: 25px; border-top: 1px solid currentColor; }
 
-.tour { background: var(--stage); }
+.tour { background: var(--stage); overflow-anchor: none; }
 .tour.is-scrollable { height: 460svh; }
 .stage {
   position: sticky;
