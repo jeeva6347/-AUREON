@@ -22,11 +22,8 @@ const lastFrame = Number(timeline.max);
 const fps = 24;
 let frame = -1;
 let requestedFrame;
-let seekTimeout;
-let videoRecovery;
-let previewTimeout;
-let waitingForFrame = false;
-const previewFrames = new Map();
+let videoPrepared = false;
+let previewReady = false;
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
@@ -35,12 +32,26 @@ const videoObserver = new IntersectionObserver(entries => {
   if (entries.some(entry => entry.intersectionRatio >= .25)) prepareVideo();
 }, { threshold: .25 });
 
-function prepareVideo() {
-  if (video.hasAttribute('src')) return;
+async function prepareVideo() {
+  if (videoPrepared) return;
+  videoPrepared = true;
   videoObserver.disconnect();
+
+  const sheet = new Image();
+  sheet.fetchPriority = 'high';
+  sheet.src = 'assets/watch-preview.webp';
+  const previewLoad = sheet.decode().then(() => {
+    previewReady = true;
+    preview.style.setProperty('--preview-sheet', 'url(' + sheet.src + ')');
+    updatePreview();
+  }).catch(() => {});
+
+  // Give the small preview a head start without holding up the full-quality video.
+  let budget;
+  await Promise.race([previewLoad, new Promise(resolve => { budget = setTimeout(resolve, 650); })]);
+  clearTimeout(budget);
   video.preload = 'auto';
   video.src = video.dataset.src;
-  seekTimeout = setTimeout(recoverVideo, 5000);
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -120,31 +131,17 @@ function updateFrame(position) {
     }
   }
   seekFrame();
-  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking) {
-    if (waitingForFrame) showPreview();
-    else if (!previewTimeout) previewTimeout = setTimeout(showPreview, 150);
-  }
+  updatePreview();
 }
 
-async function showPreview() {
-  previewTimeout = undefined;
-  if (!video.hasAttribute('src')) return;
-  waitingForFrame = true;
-  const index = Math.round(frame / 30);
-  if (!previewFrames.has(index)) {
-    const image = new Image();
-    image.src = 'assets/watch-frames/' + index + '.webp';
-    previewFrames.set(index, image.decode().then(() => image.src));
-  }
-  try {
-    const url = await previewFrames.get(index);
-    if (waitingForFrame && index === Math.round(frame / 30)) {
-      preview.src = url;
-      preview.hidden = false;
-    }
-  } catch {
-    previewFrames.delete(index);
-  }
+function updatePreview() {
+  const frameReady = frame === requestedFrame
+    && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    && !video.seeking;
+  preview.hidden = !previewReady || frameReady || frame === 0 && requestedFrame === undefined;
+  const index = Math.round(frame / 15);
+  preview.style.setProperty('--preview-x', (index % 6) * 20 + '%');
+  preview.style.setProperty('--preview-y', Math.floor(index / 6) * 50 + '%');
 }
 
 function seekFrame() {
@@ -157,55 +154,19 @@ function seekFrame() {
   requestedFrame = frame;
   // Seek inside the frame to avoid landing on its preceding timestamp boundary.
   video.currentTime = (frame + .25) / fps;
-  seekTimeout = setTimeout(recoverVideo, 1800);
-}
-
-async function recoverVideo() {
-  if (videoRecovery) {
-    status.textContent = 'The watch animation is still loading.';
-    return;
-  }
-  status.textContent = 'Loading the watch animation…';
-  // A complete local copy lets the decoder seek without another range request.
-  videoRecovery = fetch(video.dataset.src)
-    .then(response => {
-      if (!response.ok) throw new Error('Watch video request failed');
-      return response.blob();
-    })
-    .then(blob => {
-      const url = URL.createObjectURL(blob);
-      requestedFrame = undefined;
-      video.src = url;
-      window.addEventListener('pagehide', event => {
-        if (!event.persisted) URL.revokeObjectURL(url);
-      }, { once: true });
-    });
-  try {
-    await videoRecovery;
-  } catch {
-    videoRecovery = undefined;
-    status.textContent = 'Showing watch previews.';
-  }
 }
 
 function frameReady() {
-  clearTimeout(seekTimeout);
   status.textContent = '';
   seekFrame();
-  if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    clearTimeout(previewTimeout);
-    previewTimeout = undefined;
-    waitingForFrame = false;
-    preview.hidden = true;
-  }
+  updatePreview();
 }
 
 video.addEventListener('loadeddata', frameReady);
 video.addEventListener('seeked', frameReady);
 video.addEventListener('error', () => {
-  clearTimeout(seekTimeout);
-  if (!videoRecovery) recoverVideo();
-  else status.textContent = 'Showing watch previews.';
+  status.textContent = 'Showing watch previews.';
+  updatePreview();
 });
 videoObserver.observe(stage);
 experienceLinks.forEach(link => {

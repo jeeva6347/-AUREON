@@ -83,7 +83,8 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
   background:
     linear-gradient(90deg, #090807, #090807b0 17%, transparent 51%),
     linear-gradient(0deg, #090807 0%, transparent 18%),
-    url('assets/hero.webp') 58% center / cover;
+    url('assets/hero.webp') 58% center / cover,
+    url('assets/hero-placeholder.webp') 58% center / cover;
 }
 .hero-copy { padding: calc(var(--header) + 54px) var(--gutter) 70px; }
 .hero h1 { font-size: clamp(64px, 9vw, 150px); line-height: .86; }
@@ -115,9 +116,16 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
 }
 .watch-view video, #watch-preview { grid-area: 1 / 1; display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: #080807; }
 .is-scrollable .watch-view { container-type: size; }
-#watch-preview { z-index: 1; pointer-events: none; }
+#watch-preview {
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--preview-sheet);
+  background-size: 600% 300%;
+  background-position: var(--preview-x) var(--preview-y);
+  background-repeat: no-repeat;
+}
 #watch-preview[hidden] { display: none; }
-.is-scrollable .watch-view :is(video, img) { width: min(100%, calc(100cqh * 16 / 9)); }
+.is-scrollable .watch-view :is(video, #watch-preview) { width: min(100%, calc(100cqh * 16 / 9)); }
 #status { position: absolute; z-index: 2; bottom: 0; left: 0; margin: 0; background: var(--stage); color: var(--gold); font-size: 12px; }
 .story { grid-area: story; align-self: center; }
 .story h2 { font-size: clamp(34px, 4.2vw, 70px); }
@@ -204,7 +212,8 @@ footer p { margin: 0; font-size: 12px; }
     inset: var(--header) 0 18%;
     background:
       linear-gradient(0deg, #090807 0%, #090807a6 33%, transparent 62%),
-      url('assets/hero.webp') 60% center / cover;
+      url('assets/hero-mobile.webp') 60% center / cover,
+      url('assets/hero-placeholder.webp') 60% center / cover;
   }
   .hero-copy { padding-top: calc(var(--header) + 32vh); padding-bottom: 38px; }
   .hero-copy > p:not(.eyebrow) { margin: 19px 0; }
@@ -237,7 +246,7 @@ footer p { margin: 0; font-size: 12px; }
 
 @media (max-height: 570px), (prefers-reduced-motion: reduce) {
   .stage { position: relative; height: auto; min-height: 100svh; grid-template-rows: auto; }
-  .watch-view :is(video, img) { height: auto; max-height: 65svh; }
+  .watch-view :is(video, #watch-preview) { width: min(100%, calc(65svh * 16 / 9)); height: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
