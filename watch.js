@@ -10,6 +10,7 @@ const stage = document.querySelector('.stage');
 const experienceLinks = document.querySelectorAll('a[href="#experience"]');
 const status = document.querySelector('#status');
 const preview = document.querySelector('#watch-preview');
+const previewContext = preview.getContext('2d');
 const detail = document.querySelector('#watch-detail');
 const timeline = document.querySelector('#scrub');
 const percent = document.querySelector('#percent');
@@ -23,6 +24,7 @@ const lastFrame = Number(timeline.max);
 let frame = -1;
 let framesPrepared = false;
 let sheetLayout;
+let drawnFrame = -1;
 let scrollEnabled = false;
 let motionOverride = false;
 let detailTimer;
@@ -56,9 +58,10 @@ async function loadSheet(path, columns, rows, count) {
   image.src = path;
   await image.decode();
   if (sheetLayout && count < sheetLayout.count) return;
-  sheetLayout = { columns, rows, count };
-  preview.style.setProperty('--preview-sheet', 'url(' + JSON.stringify(image.src) + ')');
-  preview.style.setProperty('--preview-size', columns * 100 + '% ' + rows * 100 + '%');
+  sheetLayout = { image, columns, rows, count };
+  preview.width = image.naturalWidth / columns;
+  preview.height = image.naturalHeight / rows;
+  drawnFrame = -1;
   updatePreview();
 }
 
@@ -158,12 +161,15 @@ function updatePreview() {
   // A sharp still must never pull the watch back to an earlier scroll position.
   const matchesPosition = Math.abs(frame - stillPosition) <= 2;
   updateDetail(moving || (sheetLayout && !matchesPosition) ? -1 : detailFrame);
-  if (!sheetLayout) return;
-  const { columns, rows, count } = sheetLayout;
+  if (!sheetLayout || !previewContext) return;
+  const { image, columns, count } = sheetLayout;
   const index = Math.round(frame / lastFrame * (count - 1));
+  if (index === drawnFrame) return;
+  const { width, height } = preview;
+  previewContext.drawImage(image, (index % columns) * width, Math.floor(index / columns) * height, width, height, 0, 0, width, height);
+  drawnFrame = index;
   preview.dataset.frame = index;
-  preview.style.setProperty('--preview-x', (index % columns) / (columns - 1) * 100 + '%');
-  preview.style.setProperty('--preview-y', Math.floor(index / columns) / (rows - 1) * 100 + '%');
+  preview.dataset.frameCount = count;
 }
 
 function updateDetail(index) {

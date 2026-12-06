@@ -119,10 +119,7 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
 #watch-preview {
   z-index: 1;
   pointer-events: none;
-  background-image: var(--preview-sheet, url('assets/poster.jpg'));
-  background-size: var(--preview-size, contain);
-  background-position: var(--preview-x, center) var(--preview-y, center);
-  background-repeat: no-repeat;
+  background: #080807 url('assets/poster.jpg') center / contain no-repeat;
 }
 #watch-detail { z-index: 2; height: auto; pointer-events: none; }
 .watch-view [hidden] { display: none; }
@@ -135,7 +132,6 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
 .feature strong { color: var(--gold); font: 21px var(--serif); }
 .feature p { margin: 4px 0 0; font-size: 13px; }
 .step-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-.original-video { padding: 6px; color: var(--gold); font-size: 11px; }
 .step-controls button {
   width: 44px;
   height: 44px;

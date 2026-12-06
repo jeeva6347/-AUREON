@@ -6,8 +6,8 @@
   <title>AUREON — The art of time</title>
   <link rel="preload" as="image" href="assets/hero-placeholder.webp" fetchpriority="high">
   <link rel="preload" as="image" href="assets/hero.webp">
-  <link rel="stylesheet" href="style.css?v=8">
-  <script src="watch.js?v=9" defer></script>
+  <link rel="stylesheet" href="style.css?v=10">
+  <script src="watch.js?v=10" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -30,7 +30,7 @@
     <section class="tour" id="experience" aria-label="Explore the watch">
       <div class="stage">
         <div class="watch-view">
-          <div id="watch-preview" role="img" aria-label="Mechanical watch animation"></div>
+          <canvas id="watch-preview" width="320" height="180" role="img" aria-label="Watch images controlled by scrolling">Watch images controlled by scrolling.</canvas>
           <img id="watch-detail" alt="" width="1920" height="1080" hidden>
           <p id="status" role="status"></p>
         </div>
@@ -47,7 +47,6 @@
           <div class="step-controls">
             <button id="prev" type="button" aria-label="Previous chapter" disabled>←</button>
             <button id="next" type="button" aria-label="Next chapter">→</button>
-            <a class="original-video" href="assets/watch.mp4" target="_blank" rel="noopener">1080p video ↗</a>
             <button id="scroll-toggle" type="button" aria-pressed="false" hidden>Scroll animation</button>
           </div>
         </div>
