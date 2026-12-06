@@ -23,52 +23,160 @@ const sourceWidth = 1920;
 const sourceHeight = 1080;
 const sourceAspect = sourceWidth / sourceHeight;
 const dprLimit = (navigator.deviceMemory || 4) <= 4 ? 1.5 : 2;
-const cache = new WatchFrameCache(scheduleRender);
-const videoRenderer = new WatchVideoRenderer({
-  onReady: scheduleRender,
-  getDisplayed: () => displayed,
-  onFrame: (index, image) => drawFrame({ index, image }),
-  onActivate: () => {
-    preview.dataset.renderer = 'video';
-    cache.suspend();
-    if (redraw) videoRenderer.redraw(displayed);
-    videoRenderer.request(Math.round(target));
-  },
-  onFallback: () => {
-    preview.dataset.renderer = 'frames';
-    cache.resume();
-    queueFrames();
-    scheduleRender();
-  },
-});
+const loadingPanel = document.querySelector('#watch-loading');
+const loadStatus = document.querySelector('#watch-load-status');
+const loadMeter = document.querySelector('#watch-load-meter');
+const downloadProgress = document.querySelector('#watch-download');
+const loadPercent = document.querySelector('#watch-load-percent');
+const loadHint = document.querySelector('#watch-load-hint');
+const loadButton = document.querySelector('#watch-load');
+const stillsButton = document.querySelector('#watch-stills');
+const videoRenderer = new WatchVideoRenderer(presentAnimation, animationFailed);
+const stills = new Map();
 let target = 0;
 let displayed = -1;
-let lastInput;
-let scrollDirection = 1;
-let scrollVelocity = 0;
-let framesPrepared = false;
+let displayedImage;
 let redraw = false;
 let outputSize;
 let renderRequest = 0;
 let scrollEnabled = false;
 let motionOverride = false;
 let currentChapter = -1;
+let transition;
 let readScroll = false;
 let uiFrame = -1;
-let transition;
+let phase = 'offer';
+let loadTask;
+let cacheStatus;
+let progress = 0;
+let shownProgress = -1;
+let progressRequest = 0;
 
-const frameObserver = new IntersectionObserver(entries => {
-  if (entries.some(entry => entry.intersectionRatio >= .15)) prepareFrames();
+const tourObserver = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.intersectionRatio >= .15)) discoverTour();
 }, { threshold: .15 });
 
-function prepareFrames() {
-  if (framesPrepared) return;
-  framesPrepared = true;
-  frameObserver.disconnect();
-  cache.prepare();
-  videoRenderer.prepare();
-  queueFrames();
-  scheduleRender();
+function discoverTour() {
+  tourObserver.disconnect();
+  if (phase === 'offer') startAnimation();
+}
+
+function prefersStills() {
+  const connection = navigator.connection;
+  return connection?.saveData || matchMedia('(prefers-reduced-data: reduce)').matches
+    || (connection?.effectiveType && connection.effectiveType !== '4g')
+    || (connection?.downlink > 0 && connection.downlink < 3);
+}
+
+function setPhase(nextPhase, message, hint) {
+  phase = nextPhase;
+  tour.dataset.state = nextPhase;
+  loadingPanel.hidden = nextPhase === 'ready';
+  loadMeter.hidden = nextPhase !== 'loading';
+  loadButton.disabled = nextPhase === 'loading';
+  stillsButton.hidden = nextPhase === 'static';
+  loadStatus.textContent = message;
+  loadHint.textContent = hint;
+  timeline.disabled = nextPhase !== 'ready';
+}
+
+function updateDownload(loaded) {
+  progress = Math.min(100, Math.floor(loaded / watchAsset.bytes * 100));
+  if (!progressRequest) progressRequest = requestAnimationFrame(() => {
+    progressRequest = 0;
+    if (phase !== 'loading' || shownProgress === progress) return;
+    shownProgress = progress;
+    downloadProgress.value = progress;
+    loadPercent.textContent = progress + '%';
+  });
+}
+
+async function startAnimation(force = false) {
+  if (phase === 'ready') return;
+  if (loadTask) {
+    if (force) loadTask.force = true;
+    return;
+  }
+  const task = loadTask = { force, controller: new AbortController() };
+  const signal = task.controller.signal;
+  try {
+    const cache = await openWatchCache();
+    const cached = await readWatchCache(cache);
+    if (signal.aborted) return;
+    if (!cached && !task.force && prefersStills()) {
+      setPhase('static', 'Explore in stills', 'Choose a chapter, or download the animation when you’re ready.');
+      return;
+    }
+    cacheStatus = cached ? 'hit' : 'download';
+    setPhase('loading', 'Loading the watch animation', 'The 9.6 MB animation downloads once. You can explore stills while you wait.');
+    shownProgress = -1;
+    updateDownload(cached ? watchAsset.bytes : 0);
+    const blob = cached || await downloadWatch(signal, updateDownload);
+    if (signal.aborted) return;
+    loadStatus.textContent = 'Preparing the watch animation';
+    await videoRenderer.open(blob, signal);
+    if (signal.aborted) return;
+    if (!cached) saveWatchCache(cache, blob);
+    videoRenderer.request(Math.round(target));
+  } catch (error) {
+    if (!signal.aborted) {
+      console.warn('AUREON watch animation unavailable', error);
+      animationFailed();
+    }
+  } finally {
+    if (loadTask === task) loadTask = undefined;
+  }
+}
+
+function showStills() {
+  tourObserver.disconnect();
+  loadTask?.controller.abort();
+  loadTask = undefined;
+  videoRenderer.reset();
+  setPhase('static', 'Explore in stills', 'Choose a chapter to see the watch in full detail.');
+  updateMode(false);
+  showStill(currentChapter);
+}
+
+function animationFailed() {
+  showStills();
+  loadStatus.textContent = 'Animation unavailable';
+  loadHint.textContent = 'Explore the chapter stills or retry the download.';
+}
+
+async function showStill(chapterIndex) {
+  if (chapterIndex < 0) return;
+  if (!stills.has(chapterIndex)) {
+    const image = new Image();
+    const number = String(chapters[chapterIndex].frame).padStart(3, '0');
+    image.src = 'assets/watch-native/' + number + '.webp';
+    stills.set(chapterIndex, image.decode().then(() => image));
+  }
+  try {
+    const image = await stills.get(chapterIndex);
+    if (phase !== 'ready' && currentChapter === chapterIndex) {
+      drawFrame({ index: chapters[chapterIndex].frame, image });
+    }
+  } catch {
+    stills.delete(chapterIndex);
+  }
+}
+
+function presentAnimation(index, image) {
+  if (phase === 'loading') {
+    if (index !== Math.round(target)) return false;
+    const bounds = tour.getBoundingClientRect();
+    setPhase('ready', '', '');
+    tour.dataset.cache = cacheStatus;
+    redraw = true;
+    updateMode(false);
+    if (scrollEnabled && bounds.top <= 0 && bounds.bottom > 0) {
+      window.scrollTo({ top: window.scrollY + bounds.top + index / lastFrame * scrollDistance(), behavior: 'instant' });
+    }
+  }
+  if (phase !== 'ready') return false;
+  drawFrame({ index, image });
+  return true;
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -90,7 +198,6 @@ function scrollDistance() {
 }
 
 function jumpTo(position) {
-  prepareFrames();
   if (scrollEnabled) {
     const top = window.scrollY + tour.getBoundingClientRect().top;
     window.scrollTo({ top: top + position / lastFrame * scrollDistance(), behavior: 'instant' });
@@ -109,22 +216,15 @@ function scheduleScroll() {
   scheduleRender();
 }
 
-function updateMode() {
-  scrollEnabled = !reducedMotion.matches || motionOverride;
-  scrollToggle.hidden = !reducedMotion.matches;
+function updateMode(sync = true) {
+  scrollEnabled = phase === 'ready' && (!reducedMotion.matches || motionOverride);
+  scrollToggle.hidden = phase !== 'ready' || !reducedMotion.matches;
   scrollToggle.setAttribute('aria-pressed', String(motionOverride));
   tour.classList.toggle('is-scrollable', scrollEnabled);
-  syncScroll();
+  if (sync) syncScroll();
 }
 
 function updateFrame(position, schedule = true) {
-  const now = performance.now();
-  const delta = position - target;
-  if (delta) {
-    scrollDirection = Math.sign(delta);
-    scrollVelocity = Math.abs(delta) / Math.max(20, now - (lastInput ?? now - 20));
-    lastInput = now;
-  }
   target = position;
   const frame = Math.round(target);
   if (frame === uiFrame) return;
@@ -151,6 +251,7 @@ function updateFrame(position, schedule = true) {
     });
     previous.disabled = index === 0;
     next.disabled = index === chapters.length - 1;
+    if (phase !== 'ready' && (index > 0 || displayed >= 0)) showStill(index);
     if (animate) {
       transition?.cancel();
       transition = story.animate(
@@ -159,27 +260,13 @@ function updateFrame(position, schedule = true) {
       );
     }
   }
-  queueFrames();
-  if (schedule) {
-    if (videoRenderer.state === 'active') videoRenderer.request(frame);
-    else scheduleRender();
+  if (phase === 'loading' || phase === 'ready') {
+    if (schedule) videoRenderer.request(frame);
   }
 }
 
-function queueFrames() {
-  if (!framesPrepared || videoRenderer.state === 'active') return;
-  const goal = Math.round(target);
-  const direction = scrollDirection;
-  const lead = Math.max(2, Math.min(18, Math.round(scrollVelocity * 85)));
-  cache.prioritize([
-    goal, goal + direction * lead, goal + direction * 2,
-    goal + direction, goal - direction,
-    goal + direction * 4, goal - direction * 2,
-  ].filter(index => index >= 0 && index <= lastFrame));
-}
-
 function scheduleRender() {
-  if (!renderRequest && (readScroll || framesPrepared)) renderRequest = requestAnimationFrame(render);
+  if (!renderRequest) renderRequest = requestAnimationFrame(render);
 }
 
 function render() {
@@ -188,20 +275,12 @@ function render() {
     readScroll = false;
     syncScroll(false);
   }
-  if (!framesPrepared) return;
-  const wanted = Math.round(target);
-  if (videoRenderer.state === 'active') {
+  if (phase === 'ready') {
     if (redraw) videoRenderer.redraw(displayed);
-    videoRenderer.request(wanted);
-    return;
+    videoRenderer.request(Math.round(target));
+  } else if (redraw && displayedImage) {
+    drawFrame({ index: displayed, image: displayedImage });
   }
-  const candidate = cache.closest(wanted);
-  if (candidate && (displayed < 0 || Math.abs(candidate.index - wanted) < Math.abs(displayed - wanted))) {
-    drawFrame(candidate);
-  } else if (redraw && cache.frames.has(displayed)) {
-    drawFrame({ index: displayed, image: cache.frames.get(displayed) });
-  }
-  if (videoRenderer.state === 'priming' && displayed >= 0) videoRenderer.request(displayed);
 }
 
 function drawFrame({ index, image }) {
@@ -221,21 +300,21 @@ function drawFrame({ index, image }) {
   preview.dataset.frame = index;
   preview.dataset.sourceWidth = image.videoWidth || image.width;
   preview.dataset.sourceHeight = image.videoHeight || image.height;
-  preview.dataset.renderer = videoRenderer.state === 'active' ? 'video' : 'frames';
+  preview.dataset.renderer = phase === 'ready' ? 'video' : 'still';
   displayed = index;
-  cache.displayed = index;
+  displayedImage = phase === 'ready' ? undefined : image;
   redraw = false;
 }
 
-frameObserver.observe(stage);
+tourObserver.observe(stage);
+loadButton.addEventListener('click', () => startAnimation(true));
+stillsButton.addEventListener('click', showStills);
 new ResizeObserver(() => {
   redraw = true;
   scheduleRender();
 }).observe(preview);
 experienceLinks.forEach(link => {
-  link.addEventListener('pointerenter', prepareFrames, { once: true });
-  link.addEventListener('focus', prepareFrames, { once: true });
-  link.addEventListener('click', prepareFrames, { once: true });
+  link.addEventListener('click', discoverTour, { once: true });
 });
 window.addEventListener('scroll', scheduleScroll, { passive: true });
 window.addEventListener('resize', () => {
@@ -243,7 +322,7 @@ window.addEventListener('resize', () => {
   scheduleRender();
   scheduleScroll();
 });
-reducedMotion.addEventListener('change', updateMode);
+reducedMotion.addEventListener('change', () => updateMode());
 scrollToggle.addEventListener('click', () => {
   motionOverride = !motionOverride;
   updateMode();

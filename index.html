@@ -6,10 +6,9 @@
   <title>AUREON — The art of time</title>
   <link rel="preload" as="image" href="assets/hero-placeholder.webp" fetchpriority="high">
   <link rel="preload" as="image" href="assets/hero.webp">
-  <link rel="stylesheet" href="style.css?v=15">
-  <script src="watch-frame-cache.js?v=18" defer></script>
-  <script src="watch-video-renderer.js?v=18" defer></script>
-  <script src="watch.js?v=19" defer></script>
+  <link rel="stylesheet" href="style.css?v=20">
+  <script src="watch-video-renderer.js?v=20" defer></script>
+  <script src="watch.js?v=20" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -34,6 +33,18 @@
         <div class="watch-view">
           <img id="watch-opening" src="assets/watch-native/000.webp" alt="" width="1920" height="1080" loading="eager" fetchpriority="low">
           <canvas id="watch-preview" width="1920" height="1080" role="img" aria-label="Watch images controlled by scrolling">Watch images controlled by scrolling.</canvas>
+          <div class="watch-loading" id="watch-loading">
+            <p id="watch-load-status" role="status">The watch tour</p>
+            <div class="watch-load-meter" id="watch-load-meter" hidden>
+              <progress id="watch-download" value="0" max="100" aria-label="Watch animation download"></progress>
+              <span id="watch-load-percent" aria-hidden="true">0%</span>
+            </div>
+            <p id="watch-load-hint">Load the animation once, or explore the product stills.</p>
+            <div class="watch-load-actions">
+              <button class="cta" id="watch-load" type="button">Load animation</button>
+              <button class="watch-stills" id="watch-stills" type="button">Explore stills</button>
+            </div>
+          </div>
         </div>
         <div class="story">
           <div class="story-copy">
@@ -54,7 +65,7 @@
         <div class="chapter-nav" role="group" aria-label="Watch chapters"></div>
         <div class="progress">
           <label for="scrub">Watch timeline</label>
-          <input id="scrub" type="range" min="0" max="239" value="0" aria-valuetext="0%">
+          <input id="scrub" type="range" disabled min="0" max="239" value="0" aria-valuetext="0%">
           <span id="percent" aria-hidden="true">0%</span>
         </div>
       </div>
