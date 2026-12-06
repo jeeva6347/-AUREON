@@ -20,7 +20,9 @@ const scrollMode = matchMedia('(min-height: 571px) and (prefers-reduced-motion: 
 const lastFrame = Number(timeline.max);
 const fps = 24;
 let frame = -1;
-let requestedFrame = 0;
+let requestedFrame;
+let seekTimeout;
+let videoRecovery;
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
@@ -34,6 +36,7 @@ function prepareVideo() {
   videoObserver.disconnect();
   video.preload = 'auto';
   video.src = video.dataset.src;
+  seekTimeout = setTimeout(recoverVideo, 5000);
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -116,17 +119,58 @@ function updateFrame(position) {
 }
 
 function seekFrame() {
-  if (video.readyState < HTMLMediaElement.HAVE_METADATA || video.seeking || video.error || frame === requestedFrame) return;
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking || video.error) return;
+  if (frame === requestedFrame) return;
+  if (requestedFrame === undefined && frame === 0) {
+    requestedFrame = 0;
+    return;
+  }
   requestedFrame = frame;
   // Seek inside the frame to avoid landing on its preceding timestamp boundary.
   video.currentTime = (frame + .25) / fps;
+  seekTimeout = setTimeout(recoverVideo, 1800);
 }
 
-video.addEventListener('loadedmetadata', seekFrame);
-video.addEventListener('loadeddata', seekFrame);
-video.addEventListener('seeked', seekFrame);
+async function recoverVideo() {
+  if (videoRecovery) {
+    status.textContent = 'The watch animation is still loading.';
+    return;
+  }
+  status.textContent = 'Loading the watch animation…';
+  // A complete local copy lets the decoder seek without another range request.
+  videoRecovery = fetch(video.dataset.src)
+    .then(response => {
+      if (!response.ok) throw new Error('Watch video request failed');
+      return response.blob();
+    })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      requestedFrame = undefined;
+      video.src = url;
+      window.addEventListener('pagehide', event => {
+        if (!event.persisted) URL.revokeObjectURL(url);
+      }, { once: true });
+    });
+  try {
+    await videoRecovery;
+  } catch {
+    videoRecovery = undefined;
+    status.textContent = 'The watch animation could not load. Please refresh to try again.';
+  }
+}
+
+function frameReady() {
+  clearTimeout(seekTimeout);
+  status.textContent = '';
+  seekFrame();
+}
+
+video.addEventListener('loadeddata', frameReady);
+video.addEventListener('seeked', frameReady);
 video.addEventListener('error', () => {
-  status.textContent = 'Animation unavailable';
+  clearTimeout(seekTimeout);
+  if (!videoRecovery) recoverVideo();
+  else status.textContent = 'The watch animation could not load. Please refresh to try again.';
 });
 videoObserver.observe(stage);
 experienceLinks.forEach(link => {
