@@ -32,8 +32,7 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   padding-inline: var(--gutter);
-  background: #100e0cdb;
-  backdrop-filter: blur(18px);
+  background: var(--ink);
   border-bottom: 1px solid var(--line);
 }
 
@@ -84,7 +83,7 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
   background:
     linear-gradient(90deg, #090807, #090807b0 17%, transparent 51%),
     linear-gradient(0deg, #090807 0%, transparent 18%),
-    url('assets/hero.png') 58% center / cover;
+    url('assets/hero.webp') 58% center / cover;
 }
 .hero-copy { padding: calc(var(--header) + 54px) var(--gutter) 70px; }
 .hero h1 { font-size: clamp(64px, 9vw, 150px); line-height: .86; }
@@ -203,7 +202,7 @@ footer p { margin: 0; font-size: 12px; }
     inset: var(--header) 0 18%;
     background:
       linear-gradient(0deg, #090807 0%, #090807a6 33%, transparent 62%),
-      url('assets/hero.png') 60% center / cover;
+      url('assets/hero.webp') 60% center / cover;
   }
   .hero-copy { padding-top: calc(var(--header) + 32vh); padding-bottom: 38px; }
   .hero-copy > p:not(.eyebrow) { margin: 19px 0; }

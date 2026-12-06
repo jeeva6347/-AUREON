@@ -7,6 +7,7 @@ const chapters=[
 
 const tour = document.querySelector('.tour');
 const stage = document.querySelector('.stage');
+const experienceLinks = document.querySelectorAll('a[href="#experience"]');
 const video = document.querySelector('#watch');
 const status = document.querySelector('#status');
 const timeline = document.querySelector('#scrub');
@@ -18,11 +19,22 @@ const next = document.querySelector('#next');
 const scrollMode = matchMedia('(min-height: 571px) and (prefers-reduced-motion: no-preference)');
 const lastFrame = Number(timeline.max);
 const fps = 24;
-let frame = 0;
+let frame = -1;
 let requestedFrame = 0;
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
+
+const videoObserver = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.intersectionRatio >= .25)) prepareVideo();
+}, { threshold: .25 });
+
+function prepareVideo() {
+  if (video.hasAttribute('src')) return;
+  videoObserver.disconnect();
+  video.preload = 'auto';
+  video.src = video.dataset.src;
+}
 
 const chapterButtons = chapters.map((chapter, index) => {
   chapter.frame = Math.round(chapter.at * lastFrame);
@@ -43,6 +55,7 @@ function scrollDistance() {
 }
 
 function jumpTo(position) {
+  prepareVideo();
   if (scrollMode.matches) {
     const top = window.scrollY + tour.getBoundingClientRect().top;
     window.scrollTo({ top: top + position / lastFrame * scrollDistance(), behavior: 'instant' });
@@ -67,6 +80,7 @@ function updateMode() {
 }
 
 function updateFrame(position) {
+  if (position === frame) return;
   frame = position;
   const progress = Math.round(frame / lastFrame * 100) + '%';
   timeline.value = frame;
@@ -102,16 +116,23 @@ function updateFrame(position) {
 }
 
 function seekFrame() {
-  if (video.readyState < 2 || video.seeking || video.error || frame === requestedFrame) return;
+  if (video.readyState < HTMLMediaElement.HAVE_METADATA || video.seeking || video.error || frame === requestedFrame) return;
   requestedFrame = frame;
   // Seek inside the frame to avoid landing on its preceding timestamp boundary.
   video.currentTime = (frame + .25) / fps;
 }
 
+video.addEventListener('loadedmetadata', seekFrame);
 video.addEventListener('loadeddata', seekFrame);
 video.addEventListener('seeked', seekFrame);
 video.addEventListener('error', () => {
   status.textContent = 'Animation unavailable';
+});
+videoObserver.observe(stage);
+experienceLinks.forEach(link => {
+  link.addEventListener('pointerenter', prepareVideo, { once: true });
+  link.addEventListener('focus', prepareVideo, { once: true });
+  link.addEventListener('click', prepareVideo, { once: true });
 });
 window.addEventListener('scroll', scheduleScroll, { passive: true });
 window.addEventListener('resize', scheduleScroll);
