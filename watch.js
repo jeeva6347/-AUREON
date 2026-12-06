@@ -1,0 +1,128 @@
+const chapters=[
+{at:0,name:'Silhouette',title:'Time, refined.',copy:'A sculpted silhouette emerges from the darkness.',feature:'The exterior',detail:'Polished metal, warm gold-tone accents and a textured black strap.'},
+{at:.27,name:'Crystal',title:'Beyond the surface.',copy:'The transparent cover lifts away from the face.',feature:'The crystal',detail:'A curved transparent surface frames the open-worked dial.'},
+{at:.46,name:'Movement',title:'Precision, exposed.',copy:'Discover the intricate forms within the skeleton-inspired design.',feature:'The mechanism',detail:'Interlocking gold-tone gears, metallic bridges and jewel-like accents.'},
+{at:.67,name:'Assembly',title:'Every detail aligned.',copy:'Separated elements return toward the watch face.',feature:'The assembly',detail:'Layered components converge to restore the distinctive silhouette.'},
+{at:.86,name:'Signature',title:'The art of time.',copy:'A final encounter with light, texture and form.',feature:'The signature',detail:'AUREON branding, sculpted hands and a rich black-and-gold palette.'}];
+
+const tour = document.querySelector('.tour');
+const stage = document.querySelector('.stage');
+const video = document.querySelector('#watch');
+const status = document.querySelector('#status');
+const timeline = document.querySelector('#scrub');
+const percent = document.querySelector('#percent');
+const chapterNav = document.querySelector('.chapter-nav');
+const story = document.querySelector('.story-copy');
+const previous = document.querySelector('#prev');
+const next = document.querySelector('#next');
+const scrollMode = matchMedia('(min-height: 571px) and (prefers-reduced-motion: no-preference)');
+const lastFrame = Number(timeline.max);
+const fps = 24;
+let frame = 0;
+let requestedFrame = 0;
+let currentChapter = -1;
+let scrollUpdate = 0;
+let transition;
+
+const chapterButtons = chapters.map((chapter, index) => {
+  chapter.frame = Math.round(chapter.at * lastFrame);
+  chapter.number = String(index + 1).padStart(2, '0');
+  const button = document.createElement('button');
+  const number = document.createElement('span');
+  button.type = 'button';
+  number.textContent = chapter.number;
+  number.setAttribute('aria-hidden', 'true');
+  button.append(number, chapter.name);
+  button.addEventListener('click', () => jumpTo(chapter.frame));
+  chapterNav.append(button);
+  return button;
+});
+
+function scrollDistance() {
+  return Math.max(1, tour.offsetHeight - stage.offsetHeight);
+}
+
+function jumpTo(position) {
+  if (scrollMode.matches) {
+    const top = window.scrollY + tour.getBoundingClientRect().top;
+    window.scrollTo({ top: top + position / lastFrame * scrollDistance(), behavior: 'instant' });
+  }
+  updateFrame(position);
+}
+
+function syncScroll() {
+  scrollUpdate = 0;
+  if (!scrollMode.matches) return;
+  const progress = -tour.getBoundingClientRect().top / scrollDistance();
+  updateFrame(Math.max(0, Math.min(lastFrame, Math.round(progress * lastFrame))));
+}
+
+function scheduleScroll() {
+  if (!scrollUpdate) scrollUpdate = requestAnimationFrame(syncScroll);
+}
+
+function updateMode() {
+  tour.classList.toggle('is-scrollable', scrollMode.matches);
+  syncScroll();
+}
+
+function updateFrame(position) {
+  frame = position;
+  const progress = Math.round(frame / lastFrame * 100) + '%';
+  timeline.value = frame;
+  timeline.style.setProperty('--position', progress);
+  timeline.setAttribute('aria-valuetext', progress);
+  percent.textContent = progress;
+
+  const index = chapters.findLastIndex(chapter => frame >= chapter.frame);
+  if (index !== currentChapter) {
+    const animate = currentChapter >= 0 && scrollMode.matches;
+    const chapter = chapters[index];
+    currentChapter = index;
+    document.querySelector('#chapter').textContent = chapter.number + ' / ' + chapter.name;
+    document.querySelector('#headline').textContent = chapter.title;
+    document.querySelector('#description').textContent = chapter.copy;
+    document.querySelector('#feature-title').textContent = chapter.feature;
+    document.querySelector('#feature-copy').textContent = chapter.detail;
+    chapterButtons.forEach((button, i) => {
+      if (index === i) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    });
+    previous.disabled = index === 0;
+    next.disabled = index === chapters.length - 1;
+    if (animate) {
+      transition?.cancel();
+      transition = story.animate(
+        [{ opacity: .65, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: 240, easing: 'ease-out' }
+      );
+    }
+  }
+  seekFrame();
+}
+
+function seekFrame() {
+  if (video.readyState < 2 || video.seeking || video.error || frame === requestedFrame) return;
+  requestedFrame = frame;
+  // Seek inside the frame to avoid landing on its preceding timestamp boundary.
+  video.currentTime = (frame + .25) / fps;
+}
+
+video.addEventListener('loadeddata', seekFrame);
+video.addEventListener('seeked', seekFrame);
+video.addEventListener('error', () => {
+  status.textContent = 'Animation unavailable';
+});
+window.addEventListener('scroll', scheduleScroll, { passive: true });
+window.addEventListener('resize', scheduleScroll);
+scrollMode.addEventListener('change', updateMode);
+timeline.addEventListener('input', () => jumpTo(Number(timeline.value)));
+previous.addEventListener('click', () => jumpTo(chapters[currentChapter - 1].frame));
+next.addEventListener('click', () => jumpTo(chapters[currentChapter + 1].frame));
+updateFrame(0);
+updateMode();
+
+document.querySelector('#form').addEventListener('submit', event => {
+  event.preventDefault();
+  document.querySelector('#notice').textContent = 'Demo only — no information has been submitted.';
+});

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AUREON — The art of time</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="watch.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Main navigation">
+      <a href="#experience">Experience</a>
+      <a href="#craft">Craftsmanship</a>
+    </nav>
+    <a class="brand" href="#" aria-label="Aureon home">AUREON</a>
+    <a class="header-link" href="#enquire">Private viewing <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">The signature collection</p>
+        <h1>Time,<br><em>unveiled.</em></h1>
+        <p>An open-worked dial reveals the interplay of brushed metal, golden gears and sculpted hands.</p>
+        <a class="cta hero-cta" href="#experience">Explore the watch <span aria-hidden="true">↓</span></a>
+      </div>
+    </section>
+    <section class="tour" id="experience" aria-label="Explore the watch">
+      <div class="stage">
+        <div class="watch-view">
+          <video id="watch" muted playsinline preload="auto" poster="assets/poster.jpg" aria-label="Mechanical watch animation" src="assets/watch.mp4"></video>
+          <p id="status" role="status"></p>
+        </div>
+        <div class="story">
+          <div class="story-copy">
+            <p class="eyebrow" id="chapter">01 / Silhouette</p>
+            <h2 id="headline">Time, refined.</h2>
+            <p id="description">A sculpted silhouette emerges from the darkness.</p>
+            <div class="feature">
+              <strong id="feature-title">The exterior</strong>
+              <p id="feature-copy">Polished metal, warm gold-tone accents and a textured black strap.</p>
+            </div>
+          </div>
+          <div class="step-controls">
+            <button id="prev" type="button" aria-label="Previous chapter" disabled>←</button>
+            <button id="next" type="button" aria-label="Next chapter">→</button>
+          </div>
+        </div>
+        <div class="chapter-nav" role="group" aria-label="Watch chapters"></div>
+        <div class="progress">
+          <label for="scrub">Watch timeline</label>
+          <input id="scrub" type="range" min="0" max="239" value="0" aria-valuetext="0%">
+          <span id="percent" aria-hidden="true">0%</span>
+        </div>
+      </div>
+    </section>
+    <section class="section craft" id="craft">
+      <figure class="craft-visual">
+        <img src="assets/mechanism.jpg" alt="Macro view of the AUREON dial, gold gears and steel bridges" loading="lazy">
+      </figure>
+      <div class="craft-copy">
+        <p class="eyebrow">Beyond the dial</p>
+        <h2>Beauty in<br><em>every detail.</em></h2>
+        <p>The open-worked design draws the eye past the hands to layers of brushed metal and golden accents.</p>
+        <ul class="details">
+          <li>Open-worked dial</li>
+          <li>Gold-tone accents</li>
+          <li>Textured black strap</li>
+        </ul>
+      </div>
+    </section>
+    <section class="section end" id="enquire">
+      <p class="eyebrow">Private viewing</p>
+      <h2>Make time <em>yours.</em></h2>
+      <p>Register your interest in the AUREON concept collection.</p>
+      <form id="form">
+        <input type="email" required aria-label="Email address" placeholder="Your email address">
+        <button class="cta">Register interest <span aria-hidden="true">↗</span></button>
+      </form>
+      <div id="notice" role="status"></div>
+    </section>
+  </main>
+  <footer>
+    <a class="brand" href="#" aria-label="Aureon home">AUREON</a>
+    <p>© 2026 AUREON. Fictional watch design concept.</p>
+    <a class="footer-link" href="#">Back to top <span aria-hidden="true">↑</span></a>
+  </footer>
+</body>
+</html>
