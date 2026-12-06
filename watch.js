@@ -11,6 +11,7 @@ const experienceLinks = document.querySelectorAll('a[href="#experience"]');
 const video = document.querySelector('#watch');
 const status = document.querySelector('#status');
 const preview = document.querySelector('#watch-preview');
+const detail = document.querySelector('#watch-detail');
 const timeline = document.querySelector('#scrub');
 const percent = document.querySelector('#percent');
 const chapterNav = document.querySelector('.chapter-nav');
@@ -24,6 +25,10 @@ let frame = -1;
 let requestedFrame;
 let videoPrepared = false;
 let previewReady = false;
+let detailTimer;
+let detailIndex = -1;
+let shownDetail = -1;
+const detailFrames = new Map();
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
@@ -36,6 +41,7 @@ async function prepareVideo() {
   if (videoPrepared) return;
   videoPrepared = true;
   videoObserver.disconnect();
+  updatePreview();
 
   const sheet = new Image();
   sheet.fetchPriority = 'high';
@@ -53,7 +59,7 @@ async function prepareVideo() {
   clearTimeout(budget);
   video.preload = 'auto';
   try {
-    const response = await fetch(video.dataset.src);
+    const response = await fetch(video.dataset.src, { priority: 'low' });
     if (!response.ok) throw new Error('Watch video request failed');
     video.src = URL.createObjectURL(await response.blob());
   } catch {
@@ -145,10 +151,41 @@ function updatePreview() {
   const frameReady = frame === requestedFrame
     && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
     && !video.seeking;
+  updateDetail(frameReady ? -1 : Math.round(frame / 30));
   preview.hidden = !previewReady || frameReady || frame === 0 && requestedFrame === undefined;
   const index = Math.round(frame / 15);
   preview.style.setProperty('--preview-x', (index % 6) * 20 + '%');
   preview.style.setProperty('--preview-y', Math.floor(index / 6) * 50 + '%');
+}
+
+function updateDetail(index) {
+  if (!videoPrepared || index === detailIndex) return;
+  clearTimeout(detailTimer);
+  detailIndex = index;
+  detail.hidden = index < 0 || shownDetail !== index;
+  if (index >= 0 && detail.hidden) {
+    // Let the lightweight preview handle continuous scrolling.
+    detailTimer = setTimeout(() => showDetail(index), 160);
+  }
+}
+
+async function showDetail(index) {
+  if (!detailFrames.has(index)) {
+    const image = new Image();
+    image.fetchPriority = 'high';
+    image.src = 'assets/watch-frames/' + index + '.webp';
+    detailFrames.set(index, image.decode().then(() => image.src));
+  }
+  try {
+    const url = await detailFrames.get(index);
+    if (index === detailIndex) {
+      detail.src = url;
+      shownDetail = index;
+      detail.hidden = false;
+    }
+  } catch {
+    detailFrames.delete(index);
+  }
 }
 
 function seekFrame() {
