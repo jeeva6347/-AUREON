@@ -1,7 +1,7 @@
 {
   "headers": [
     {
-      "source": "/assets/watch-animation-v1.mp4",
+      "source": "/assets/watch-:clip(animation|quick)-v1.mp4",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]

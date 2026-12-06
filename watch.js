@@ -19,25 +19,12 @@ const next = document.querySelector('#next');
 const scrollToggle = document.querySelector('#scroll-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lastFrame = Number(timeline.max);
-const sourceWidth = 1920;
-const sourceHeight = 1080;
-const sourceAspect = sourceWidth / sourceHeight;
-const dprLimit = (navigator.deviceMemory || 4) <= 4 ? 1.5 : 2;
-const loadingPanel = document.querySelector('#watch-loading');
-const loadStatus = document.querySelector('#watch-load-status');
-const loadMeter = document.querySelector('#watch-load-meter');
-const downloadProgress = document.querySelector('#watch-download');
-const loadPercent = document.querySelector('#watch-load-percent');
-const loadHint = document.querySelector('#watch-load-hint');
 const loadButton = document.querySelector('#watch-load');
-const stillsButton = document.querySelector('#watch-stills');
-const videoRenderer = new WatchVideoRenderer(presentAnimation, animationFailed);
+const status = document.querySelector('#watch-status');
+const quickRenderer = new WatchVideoRenderer(presentQuick, quickFailed);
+const fullRenderer = new WatchVideoRenderer(presentFull, fullFailed);
 const stills = new Map();
 let target = 0;
-let displayed = -1;
-let displayedImage;
-let redraw = false;
-let outputSize;
 let renderRequest = 0;
 let scrollEnabled = false;
 let motionOverride = false;
@@ -45,103 +32,119 @@ let currentChapter = -1;
 let transition;
 let readScroll = false;
 let uiFrame = -1;
-let phase = 'offer';
+let phase = 'idle';
 let loadTask;
-let cacheStatus;
-let progress = 0;
-let shownProgress = -1;
-let progressRequest = 0;
 
 const tourObserver = new IntersectionObserver(entries => {
-  if (entries.some(entry => entry.intersectionRatio >= .15)) discoverTour();
-}, { threshold: .15 });
+  if (entries.some(entry => entry.isIntersecting)) discoverTour();
+}, { rootMargin: '160px' });
 
 function discoverTour() {
   tourObserver.disconnect();
-  if (phase === 'offer') startAnimation();
+  if (phase !== 'idle') return;
+  if (navigator.connection?.saveData || matchMedia('(prefers-reduced-data: reduce)').matches) {
+    showStatic('Data Saver is on');
+  } else {
+    startAnimation();
+  }
 }
 
-function prefersStills() {
-  const connection = navigator.connection;
-  return connection?.saveData || matchMedia('(prefers-reduced-data: reduce)').matches
-    || (connection?.effectiveType && connection.effectiveType !== '4g')
-    || (connection?.downlink > 0 && connection.downlink < 3);
-}
-
-function setPhase(nextPhase, message, hint) {
+function setPhase(nextPhase, message = '') {
   phase = nextPhase;
   tour.dataset.state = nextPhase;
-  loadingPanel.hidden = nextPhase === 'ready';
-  loadMeter.hidden = nextPhase !== 'loading';
-  loadButton.disabled = nextPhase === 'loading';
-  stillsButton.hidden = nextPhase === 'static';
-  loadStatus.textContent = message;
-  loadHint.textContent = hint;
-  timeline.disabled = nextPhase !== 'ready';
+  status.textContent = message;
+  loadButton.hidden = nextPhase !== 'static';
+  timeline.disabled = nextPhase === 'idle' || nextPhase === 'static';
 }
 
-function updateDownload(loaded) {
-  progress = Math.min(100, Math.floor(loaded / watchAsset.bytes * 100));
-  if (!progressRequest) progressRequest = requestAnimationFrame(() => {
-    progressRequest = 0;
-    if (phase !== 'loading' || shownProgress === progress) return;
-    shownProgress = progress;
-    downloadProgress.value = progress;
-    loadPercent.textContent = progress + '%';
-  });
+async function prepareClip(cache, asset, renderer, signal, cached) {
+  const blob = cached || await downloadWatch(asset, signal);
+  await renderer.open(blob, signal, asset.frames);
+  if (!cached) saveWatchCache(cache, asset, blob);
 }
 
-async function startAnimation(force = false) {
-  if (phase === 'ready') return;
-  if (loadTask) {
-    if (force) loadTask.force = true;
-    return;
-  }
-  const task = loadTask = { force, controller: new AbortController() };
-  const signal = task.controller.signal;
+async function startAnimation() {
+  if (loadTask) return;
+  const task = loadTask = new AbortController();
+  const { signal } = task;
+  const position = target;
+  setPhase('starting', 'Preparing animation');
+  updateMode(false);
+  if (position > 0 && scrollEnabled) jumpTo(position);
   try {
     const cache = await openWatchCache();
-    const cached = await readWatchCache(cache);
+    const full = await readWatchCache(cache, watchAsset);
     if (signal.aborted) return;
-    if (!cached && !task.force && prefersStills()) {
-      setPhase('static', 'Explore in stills', 'Choose a chapter, or download the animation when you’re ready.');
-      return;
+    if (!full) {
+      try {
+        const quick = await readWatchCache(cache, quickWatchAsset);
+        await prepareClip(cache, quickWatchAsset, quickRenderer, signal, quick);
+        requestFrame();
+      } catch (error) {
+        if (signal.aborted) return;
+        quickFailed();
+      }
     }
-    cacheStatus = cached ? 'hit' : 'download';
-    setPhase('loading', 'Loading the watch animation', 'The 9.6 MB animation downloads once. You can explore stills while you wait.');
-    shownProgress = -1;
-    updateDownload(cached ? watchAsset.bytes : 0);
-    const blob = cached || await downloadWatch(signal, updateDownload);
-    if (signal.aborted) return;
-    loadStatus.textContent = 'Preparing the watch animation';
-    await videoRenderer.open(blob, signal);
-    if (signal.aborted) return;
-    if (!cached) saveWatchCache(cache, blob);
-    videoRenderer.request(Math.round(target));
+    await prepareClip(cache, watchAsset, fullRenderer, signal, full);
+    requestFrame();
   } catch (error) {
     if (!signal.aborted) {
       console.warn('AUREON watch animation unavailable', error);
-      animationFailed();
+      fullFailed();
     }
   } finally {
     if (loadTask === task) loadTask = undefined;
   }
 }
 
-function showStills() {
-  tourObserver.disconnect();
-  loadTask?.controller.abort();
+function showStatic(message) {
+  loadTask?.abort();
   loadTask = undefined;
-  videoRenderer.reset();
-  setPhase('static', 'Explore in stills', 'Choose a chapter to see the watch in full detail.');
+  quickRenderer.reset();
+  fullRenderer.reset();
+  setPhase('static', message);
   updateMode(false);
   showStill(currentChapter);
 }
 
-function animationFailed() {
-  showStills();
-  loadStatus.textContent = 'Animation unavailable';
-  loadHint.textContent = 'Explore the chapter stills or retry the download.';
+function quickFailed() {
+  quickRenderer.reset();
+  if (phase === 'preview') setPhase('starting', 'Preparing animation');
+}
+
+function fullFailed() {
+  fullRenderer.reset();
+  if (phase === 'preview') {
+    status.textContent = '';
+  } else {
+    showStatic('Explore the chapter stills');
+  }
+}
+
+function requestFrame() {
+  if (phase === 'idle' || phase === 'static') return;
+  const index = Math.round(target);
+  fullRenderer.request(index);
+  if (phase !== 'ready') {
+    quickRenderer.request(index === lastFrame ? 30 : Math.round(index / 8));
+  }
+}
+
+function presentQuick(index, image) {
+  if (phase === 'ready' || phase === 'static') return false;
+  if (phase === 'starting') setPhase('preview', 'Full animation loading in the background');
+  drawFrame(index === 30 ? lastFrame : index * 8, image, 'preview');
+  return true;
+}
+
+function presentFull(index, image) {
+  if (phase !== 'ready') {
+    if (phase === 'static' || index !== Math.round(target)) return false;
+    setPhase('ready');
+    quickRenderer.reset();
+  }
+  drawFrame(index, image, 'video');
+  return true;
 }
 
 async function showStill(chapterIndex) {
@@ -154,29 +157,12 @@ async function showStill(chapterIndex) {
   }
   try {
     const image = await stills.get(chapterIndex);
-    if (phase !== 'ready' && currentChapter === chapterIndex) {
-      drawFrame({ index: chapters[chapterIndex].frame, image });
+    if ((phase === 'static' || phase === 'starting') && currentChapter === chapterIndex) {
+      drawFrame(chapters[chapterIndex].frame, image, 'still');
     }
   } catch {
     stills.delete(chapterIndex);
   }
-}
-
-function presentAnimation(index, image) {
-  if (phase === 'loading') {
-    if (index !== Math.round(target)) return false;
-    const bounds = tour.getBoundingClientRect();
-    setPhase('ready', '', '');
-    tour.dataset.cache = cacheStatus;
-    redraw = true;
-    updateMode(false);
-    if (scrollEnabled && bounds.top <= 0 && bounds.bottom > 0) {
-      window.scrollTo({ top: window.scrollY + bounds.top + index / lastFrame * scrollDistance(), behavior: 'instant' });
-    }
-  }
-  if (phase !== 'ready') return false;
-  drawFrame({ index, image });
-  return true;
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -217,8 +203,9 @@ function scheduleScroll() {
 }
 
 function updateMode(sync = true) {
-  scrollEnabled = phase === 'ready' && (!reducedMotion.matches || motionOverride);
-  scrollToggle.hidden = phase !== 'ready' || !reducedMotion.matches;
+  const active = phase !== 'idle' && phase !== 'static';
+  scrollEnabled = active && (!reducedMotion.matches || motionOverride);
+  scrollToggle.hidden = !active || !reducedMotion.matches;
   scrollToggle.setAttribute('aria-pressed', String(motionOverride));
   tour.classList.toggle('is-scrollable', scrollEnabled);
   if (sync) syncScroll();
@@ -251,7 +238,7 @@ function updateFrame(position, schedule = true) {
     });
     previous.disabled = index === 0;
     next.disabled = index === chapters.length - 1;
-    if (phase !== 'ready' && (index > 0 || displayed >= 0)) showStill(index);
+    if (phase === 'static' || phase === 'starting' && index > 0) showStill(index);
     if (animate) {
       transition?.cancel();
       transition = story.animate(
@@ -260,9 +247,7 @@ function updateFrame(position, schedule = true) {
       );
     }
   }
-  if (phase === 'loading' || phase === 'ready') {
-    if (schedule) videoRenderer.request(frame);
-  }
+  if (schedule) requestFrame();
 }
 
 function scheduleRender() {
@@ -275,53 +260,24 @@ function render() {
     readScroll = false;
     syncScroll(false);
   }
-  if (phase === 'ready') {
-    if (redraw) videoRenderer.redraw(displayed);
-    videoRenderer.request(Math.round(target));
-  } else if (redraw && displayedImage) {
-    drawFrame({ index: displayed, image: displayedImage });
-  }
+  requestFrame();
 }
 
-function drawFrame({ index, image }) {
-  if (redraw || !outputSize) {
-    const bounds = preview.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) return;
-    const scale = Math.min(devicePixelRatio || 1, dprLimit);
-    const width = Math.min(sourceWidth, Math.ceil(Math.max(bounds.width, bounds.height * sourceAspect) * scale));
-    outputSize = { width, height: Math.round(width / sourceAspect) };
-  }
-  const { width, height } = outputSize;
-  if (preview.width !== width || preview.height !== height) {
-    preview.width = width;
-    preview.height = height;
-  }
-  previewContext.drawImage(image, 0, 0, width, height);
+function drawFrame(index, image, renderer) {
+  previewContext.drawImage(image, 0, 0, preview.width, preview.height);
   preview.dataset.frame = index;
   preview.dataset.sourceWidth = image.videoWidth || image.width;
   preview.dataset.sourceHeight = image.videoHeight || image.height;
-  preview.dataset.renderer = phase === 'ready' ? 'video' : 'still';
-  displayed = index;
-  displayedImage = phase === 'ready' ? undefined : image;
-  redraw = false;
+  preview.dataset.renderer = renderer;
 }
 
 tourObserver.observe(stage);
-loadButton.addEventListener('click', () => startAnimation(true));
-stillsButton.addEventListener('click', showStills);
-new ResizeObserver(() => {
-  redraw = true;
-  scheduleRender();
-}).observe(preview);
+loadButton.addEventListener('click', startAnimation);
 experienceLinks.forEach(link => {
   link.addEventListener('click', discoverTour, { once: true });
 });
 window.addEventListener('scroll', scheduleScroll, { passive: true });
-window.addEventListener('resize', () => {
-  redraw = true;
-  scheduleRender();
-  scheduleScroll();
-});
+window.addEventListener('resize', scheduleScroll);
 reducedMotion.addEventListener('change', () => updateMode());
 scrollToggle.addEventListener('click', () => {
   motionOverride = !motionOverride;
@@ -332,6 +288,7 @@ previous.addEventListener('click', () => jumpTo(chapters[currentChapter - 1].fra
 next.addEventListener('click', () => jumpTo(chapters[currentChapter + 1].frame));
 updateFrame(0);
 updateMode();
+if (location.hash === '#experience') discoverTour();
 
 document.querySelector('#form').addEventListener('submit', event => {
   event.preventDefault();

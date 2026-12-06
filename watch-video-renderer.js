@@ -1,4 +1,6 @@
-const watchAsset = { url: 'assets/watch-animation-v1.mp4', bytes: 9591677, type: 'video/mp4' };
+const watchAsset = { url: 'assets/watch-animation-v1.mp4', bytes: 9591677, frames: 240 };
+const quickWatchAsset = { url: 'assets/watch-quick-v1.mp4', bytes: 1806493, frames: 31 };
+const watchType = 'video/mp4';
 const watchCacheName = 'aureon-watch-animation-v1';
 
 async function openWatchCache() {
@@ -9,18 +11,18 @@ async function openWatchCache() {
   }
 }
 
-async function readWatchCache(cache) {
+async function readWatchCache(cache, asset) {
   try {
-    const response = await cache?.match(watchAsset.url);
+    const response = await cache?.match(asset.url);
     const blob = await response?.blob();
-    return blob?.size === watchAsset.bytes ? blob : undefined;
+    return blob?.size === asset.bytes ? blob : undefined;
   } catch {
     return undefined;
   }
 }
 
-async function downloadWatch(signal, onProgress) {
-  const response = await fetch(watchAsset.url, { signal });
+async function downloadWatch(asset, signal) {
+  const response = await fetch(asset.url, { signal });
   if (!response.ok || !response.body) throw new Error('Watch download unavailable');
   const reader = response.body.getReader();
   const parts = [];
@@ -30,9 +32,8 @@ async function downloadWatch(signal, onProgress) {
       const { value, done } = await reader.read();
       if (done) break;
       loaded += value.byteLength;
-      if (loaded > watchAsset.bytes) throw new Error('Unexpected watch download size');
+      if (loaded > asset.bytes) throw new Error('Unexpected watch download size');
       parts.push(value);
-      onProgress(loaded);
     }
   } catch (error) {
     reader.cancel().catch(() => {});
@@ -40,13 +41,13 @@ async function downloadWatch(signal, onProgress) {
   } finally {
     reader.releaseLock();
   }
-  if (loaded !== watchAsset.bytes) throw new Error('Incomplete watch download');
-  return new Blob(parts, { type: watchAsset.type });
+  if (loaded !== asset.bytes) throw new Error('Incomplete watch download');
+  return new Blob(parts, { type: watchType });
 }
 
-function saveWatchCache(cache, blob) {
-  cache?.put(watchAsset.url, new Response(blob, {
-    headers: { 'Content-Type': watchAsset.type },
+function saveWatchCache(cache, asset, blob) {
+  cache?.put(asset.url, new Response(blob, {
+    headers: { 'Content-Type': watchType },
   })).catch(() => {});
 }
 
@@ -56,7 +57,7 @@ class WatchVideoRenderer {
     this.onError = onError;
   }
 
-  async open(blob, signal) {
+  async open(blob, signal, frames) {
     this.reset();
     const video = this.video = document.createElement('video');
     video.muted = true;
@@ -76,7 +77,7 @@ class WatchVideoRenderer {
       const abort = () => finish(signal.reason);
       const fail = () => finish(new Error(video.error?.message || 'Watch decoder unavailable'));
       const ready = () => {
-        if (video.videoWidth !== 1920 || video.videoHeight !== 1080 || Math.abs(video.duration - 10) > .05) {
+        if (video.videoWidth !== 1920 || video.videoHeight !== 1080 || Math.abs(video.duration - frames / 24) > .05) {
           finish(new Error('Unexpected watch dimensions or duration'));
           return;
         }
@@ -137,10 +138,6 @@ class WatchVideoRenderer {
 
   present(index) {
     if (this.onFrame(index, this.video)) this.presented = index;
-  }
-
-  redraw(index) {
-    if (this.seeking === undefined && this.decoded === index) this.present(index);
   }
 
   reset() {
