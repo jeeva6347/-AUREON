@@ -245,7 +245,13 @@ footer p { margin: 0; font-size: 12px; }
   .chapter-nav button span { display: block; margin: 0; }
 }
 
-@media (max-height: 570px), (prefers-reduced-motion: reduce) {
+@media (max-width: 720px) and (max-height: 570px) {
+  .is-scrollable .stage { gap: 4px; }
+  .is-scrollable .story h2 { font-size: 27px; }
+  .is-scrollable .feature { display: none; }
+  .is-scrollable .step-controls button { width: 38px; height: 38px; }
+}
+@media (max-height: 420px), (prefers-reduced-motion: reduce) {
   .stage { position: relative; height: auto; min-height: 100svh; grid-template-rows: auto; }
   .watch-view :is(video, #watch-preview, #watch-detail) { width: min(100%, calc(65svh * 16 / 9)); height: auto; }
 }

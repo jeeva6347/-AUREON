@@ -18,7 +18,7 @@ const chapterNav = document.querySelector('.chapter-nav');
 const story = document.querySelector('.story-copy');
 const previous = document.querySelector('#prev');
 const next = document.querySelector('#next');
-const scrollMode = matchMedia('(min-height: 571px) and (prefers-reduced-motion: no-preference)');
+const scrollMode = matchMedia('(min-height: 421px) and (prefers-reduced-motion: no-preference)');
 const lastFrame = Number(timeline.max);
 const fps = 24;
 let frame = -1;
@@ -26,6 +26,9 @@ let requestedFrame;
 let videoPrepared = false;
 let previewReady = false;
 let detailTimer;
+let idleTimer;
+let moving = false;
+let fullQuality = false;
 let detailIndex = -1;
 let shownDetail = -1;
 const detailFrames = new Map();
@@ -46,25 +49,40 @@ async function prepareVideo() {
   const sheet = new Image();
   sheet.fetchPriority = 'high';
   sheet.src = 'assets/watch-preview.webp';
-  const previewLoad = sheet.decode().then(() => {
+  sheet.decode().then(() => {
     previewReady = true;
     preview.style.setProperty('--preview-sheet', 'url(' + sheet.src + ')');
     updatePreview();
   }).catch(() => {});
 
-  // A local copy avoids network requests in the middle of a scrub.
-  // Prioritize the preview first, with a short bound if that image is slow.
-  let budget;
-  await Promise.race([previewLoad, new Promise(resolve => { budget = setTimeout(resolve, 650); })]);
-  clearTimeout(budget);
+  // Load every motion frame in a small file first, then switch to the original.
+  const motionUrl = 'assets/watch-motion-preview.mp4';
   video.preload = 'auto';
   try {
-    const response = await fetch(video.dataset.src, { priority: 'low' });
-    if (!response.ok) throw new Error('Watch video request failed');
-    video.src = URL.createObjectURL(await response.blob());
+    loadVideo(await fetchVideo(motionUrl, 'high'), false);
   } catch {
-    video.src = video.dataset.src;
+    loadVideo(motionUrl, false);
   }
+
+  try {
+    loadVideo(await fetchVideo(video.dataset.src, 'low'), true);
+  } catch {
+    // The smaller motion video stays available if the original cannot load.
+  }
+}
+
+async function fetchVideo(url, priority) {
+  const response = await fetch(url, { priority });
+  if (!response.ok) throw new Error('Watch video request failed');
+  return URL.createObjectURL(await response.blob());
+}
+
+function loadVideo(url, original) {
+  if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
+  fullQuality = original;
+  requestedFrame = undefined;
+  video.src = url;
+  updatePreview();
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -113,6 +131,14 @@ function updateMode() {
 function updateFrame(position) {
   if (position === frame) return;
   frame = position;
+  if (videoPrepared) {
+    moving = true;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      moving = false;
+      updatePreview();
+    }, 230);
+  }
   const progress = Math.round(frame / lastFrame * 100) + '%';
   timeline.value = frame;
   timeline.style.setProperty('--position', progress);
@@ -151,7 +177,7 @@ function updatePreview() {
   const frameReady = frame === requestedFrame
     && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
     && !video.seeking;
-  updateDetail(frameReady ? -1 : Math.round(frame / 30));
+  updateDetail(moving || (fullQuality && frameReady) ? -1 : Math.round(frame / 30));
   preview.hidden = !previewReady || frameReady || frame === 0 && requestedFrame === undefined;
   const index = Math.round(frame / 15);
   preview.style.setProperty('--preview-x', (index % 6) * 20 + '%');
