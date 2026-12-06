@@ -21,10 +21,17 @@ const next = document.querySelector('#next');
 const scrollToggle = document.querySelector('#scroll-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lastFrame = Number(timeline.max);
+const motionFrameCount = 120;
+const framesPerSheet = 8;
 let frame = -1;
 let framesPrepared = false;
 let sheetLayout;
 let drawnFrame = -1;
+let drawnImage;
+let scrollDirection = 1;
+let loadingDetailSheet = false;
+const detailSheets = new Map();
+const unavailableSheets = new Set();
 let scrollEnabled = false;
 let motionOverride = false;
 let detailTimer;
@@ -48,7 +55,7 @@ function prepareFrames() {
   updatePreview();
 
   loadSheet('assets/watch-preview.webp', 6, 3, 17).catch(() => {});
-  loadSheet('assets/watch-scroll.webp', 12, 10, 120).catch(() => {
+  loadSheet('assets/watch-scroll.webp', 12, 10, motionFrameCount).catch(() => {
     status.textContent = 'Use the chapter buttons to explore watch details.';
   });
 }
@@ -59,9 +66,6 @@ async function loadSheet(path, columns, rows, count) {
   await image.decode();
   if (sheetLayout && count < sheetLayout.count) return;
   sheetLayout = { image, columns, rows, count };
-  preview.width = image.naturalWidth / columns;
-  preview.height = image.naturalHeight / rows;
-  drawnFrame = -1;
   updatePreview();
 }
 
@@ -113,6 +117,7 @@ function updateMode() {
 
 function updateFrame(position) {
   if (position === frame) return;
+  scrollDirection = Math.sign(position - frame);
   frame = position;
   if (framesPrepared) {
     moving = true;
@@ -162,14 +167,55 @@ function updatePreview() {
   const matchesPosition = Math.abs(frame - stillPosition) <= 2;
   updateDetail(moving || (sheetLayout && !matchesPosition) ? -1 : detailFrame);
   if (!sheetLayout || !previewContext) return;
-  const { image, columns, count } = sheetLayout;
-  const index = Math.round(frame / lastFrame * (count - 1));
-  if (index === drawnFrame) return;
-  const { width, height } = preview;
-  previewContext.drawImage(image, (index % columns) * width, Math.floor(index / columns) * height, width, height, 0, 0, width, height);
-  drawnFrame = index;
+  const index = Math.round(frame / lastFrame * (motionFrameCount - 1));
+  const group = Math.floor(index / framesPerSheet);
+  const highDetail = detailSheets.get(group);
+  const layout = highDetail || sheetLayout;
+  const tile = highDetail ? index % framesPerSheet : Math.round(frame / lastFrame * (layout.count - 1));
+
+  if (highDetail) {
+    // Keep the active group in memory and warm the next group in the scroll direction.
+    detailSheets.delete(group);
+    detailSheets.set(group, highDetail);
+    loadDetailSheet(group + scrollDirection, 'low');
+  } else {
+    loadDetailSheet(group, 'high');
+  }
+
+  if (drawnImage !== layout.image || drawnFrame !== tile) drawTile(layout, tile);
   preview.dataset.frame = index;
-  preview.dataset.frameCount = count;
+  preview.dataset.frameCount = highDetail ? motionFrameCount : layout.count;
+}
+
+function drawTile({ image, columns, rows }, tile) {
+  const width = image.naturalWidth / columns;
+  const height = image.naturalHeight / rows;
+  if (preview.width !== width || preview.height !== height) {
+    preview.width = width;
+    preview.height = height;
+  }
+  previewContext.drawImage(image, (tile % columns) * width, Math.floor(tile / columns) * height, width, height, 0, 0, width, height);
+  drawnImage = image;
+  drawnFrame = tile;
+}
+
+async function loadDetailSheet(group, priority) {
+  if (loadingDetailSheet || group < 0 || group >= motionFrameCount / framesPerSheet
+      || detailSheets.has(group) || unavailableSheets.has(group)) return;
+  loadingDetailSheet = true;
+  const image = new Image();
+  image.fetchPriority = priority;
+  image.src = 'assets/watch-detail-sheets/' + group + '.webp';
+  try {
+    await image.decode();
+    detailSheets.set(group, { image, columns: 4, rows: 2 });
+    if (detailSheets.size > 3) detailSheets.delete(detailSheets.keys().next().value);
+  } catch {
+    unavailableSheets.add(group);
+  } finally {
+    loadingDetailSheet = false;
+  }
+  updatePreview();
 }
 
 function updateDetail(index) {
