@@ -153,7 +153,11 @@ function updateFrame(position) {
 }
 
 function updatePreview() {
-  updateDetail(moving ? -1 : Math.round(frame / 30));
+  const detailFrame = Math.round(frame / 30);
+  const stillPosition = Math.min(lastFrame, detailFrame * 30);
+  // A sharp still must never pull the watch back to an earlier scroll position.
+  const matchesPosition = Math.abs(frame - stillPosition) <= 2;
+  updateDetail(moving || (sheetLayout && !matchesPosition) ? -1 : detailFrame);
   if (!sheetLayout) return;
   const { columns, rows, count } = sheetLayout;
   const index = Math.round(frame / lastFrame * (count - 1));
