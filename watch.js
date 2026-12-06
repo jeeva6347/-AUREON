@@ -8,10 +8,8 @@ const chapters=[
 const tour = document.querySelector('.tour');
 const stage = document.querySelector('.stage');
 const experienceLinks = document.querySelectorAll('a[href="#experience"]');
-const status = document.querySelector('#status');
 const preview = document.querySelector('#watch-preview');
 const previewContext = preview.getContext('2d');
-const detail = document.querySelector('#watch-detail');
 const timeline = document.querySelector('#scrub');
 const percent = document.querySelector('#percent');
 const chapterNav = document.querySelector('.chapter-nav');
@@ -21,25 +19,23 @@ const next = document.querySelector('#next');
 const scrollToggle = document.querySelector('#scroll-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lastFrame = Number(timeline.max);
-const motionFrameCount = 120;
-const framesPerSheet = 8;
-let frame = -1;
-let framesPrepared = false;
-let sheetLayout;
-let drawnFrame = -1;
-let drawnImage;
+const sourceWidth = 1920;
+const sourceHeight = 1080;
+const sourceAspect = sourceWidth / sourceHeight;
+const dprLimit = (navigator.deviceMemory || 4) <= 4 ? 1.5 : 2;
+const cache = new WatchFrameCache(scheduleRender);
+let target = 0;
+let playhead = 0;
+let displayed = -1;
+let lastRender;
+let lastInput;
 let scrollDirection = 1;
-let loadingDetailSheet = false;
-const detailSheets = new Map();
-const unavailableSheets = new Set();
+let scrollVelocity = 0;
+let framesPrepared = false;
+let redraw = false;
+let renderRequest = 0;
 let scrollEnabled = false;
 let motionOverride = false;
-let detailTimer;
-let idleTimer;
-let moving = false;
-let detailIndex = -1;
-let shownDetail = -1;
-const detailFrames = new Map();
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
@@ -52,25 +48,9 @@ function prepareFrames() {
   if (framesPrepared) return;
   framesPrepared = true;
   frameObserver.disconnect();
-  updatePreview();
-
-  loadSheet('assets/watch-preview.webp', 6, 3, 17).catch(() => {});
-  loadSheet('assets/watch-scroll.webp', 12, 10, motionFrameCount)
-    .catch(() => {})
-    .then(() => loadSheet('assets/watch-scroll-detailed.webp', 12, 10, motionFrameCount, 'low'))
-    .catch(() => {
-      if (!sheetLayout) status.textContent = 'Use the chapter buttons to explore watch details.';
-    });
-}
-
-async function loadSheet(path, columns, rows, count, priority = 'auto') {
-  const image = new Image();
-  image.fetchPriority = priority;
-  image.src = path;
-  await image.decode();
-  if (sheetLayout && count < sheetLayout.count) return;
-  sheetLayout = { image, columns, rows, count };
-  updatePreview();
+  cache.prepare();
+  queueFrames();
+  scheduleRender();
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
@@ -104,7 +84,7 @@ function syncScroll() {
   scrollUpdate = 0;
   if (!scrollEnabled) return;
   const progress = -tour.getBoundingClientRect().top / scrollDistance();
-  updateFrame(Math.max(0, Math.min(lastFrame, Math.round(progress * lastFrame))));
+  updateFrame(Math.max(0, Math.min(lastFrame, progress * lastFrame)));
 }
 
 function scheduleScroll() {
@@ -120,17 +100,15 @@ function updateMode() {
 }
 
 function updateFrame(position) {
-  if (position === frame) return;
-  scrollDirection = Math.sign(position - frame);
-  frame = position;
-  if (framesPrepared) {
-    moving = true;
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      moving = false;
-      updatePreview();
-    }, 230);
+  const now = performance.now();
+  const delta = position - target;
+  if (delta) {
+    scrollDirection = Math.sign(delta);
+    scrollVelocity = Math.abs(delta) / Math.max(20, now - (lastInput ?? now - 20));
+    lastInput = now;
   }
+  target = position;
+  const frame = Math.round(target);
   const progress = Math.round(frame / lastFrame * 100) + '%';
   timeline.value = frame;
   timeline.style.setProperty('--position', progress);
@@ -161,105 +139,85 @@ function updateFrame(position) {
       );
     }
   }
-  updatePreview();
+  queueFrames();
+  scheduleRender();
 }
 
-function updatePreview() {
-  const detailFrame = Math.round(frame / 30);
-  const stillPosition = Math.min(lastFrame, detailFrame * 30);
-  // A sharp still must never pull the watch back to an earlier scroll position.
-  const matchesPosition = Math.abs(frame - stillPosition) <= 2;
-  updateDetail(moving || (sheetLayout && !matchesPosition) ? -1 : detailFrame);
-  if (!sheetLayout || !previewContext) return;
-  const index = Math.round(frame / lastFrame * (motionFrameCount - 1));
-  const group = Math.floor(index / framesPerSheet);
-  const highDetail = detailSheets.get(group);
-  const layout = highDetail || sheetLayout;
-  const tile = highDetail ? index % framesPerSheet : Math.round(frame / lastFrame * (layout.count - 1));
+function queueFrames() {
+  if (!framesPrepared) return;
+  const goal = Math.round(target);
+  const position = Math.round(playhead);
+  const direction = scrollDirection;
+  const lead = Math.max(2, Math.min(18, Math.round(scrollVelocity * 85)));
+  cache.prioritize([
+    goal, goal + direction * lead, position, goal + direction * 2,
+    goal + direction, goal - direction, position + direction,
+    goal + direction * 4, goal - direction * 2,
+  ].filter(index => index >= 0 && index <= lastFrame));
+}
 
-  if (highDetail) {
-    // Keep the active group in memory and warm the next group in the scroll direction.
-    detailSheets.delete(group);
-    detailSheets.set(group, highDetail);
-    loadDetailSheet(group + scrollDirection, 'low');
-  } else {
-    loadDetailSheet(group, 'high');
+function scheduleRender() {
+  if (!renderRequest && framesPrepared) renderRequest = requestAnimationFrame(render);
+}
+
+function render(now) {
+  renderRequest = 0;
+  const dt = Math.min(50, now - (lastRender ?? now - 16.7));
+  lastRender = now;
+  const remaining = target - playhead;
+  playhead = Math.abs(remaining) < .35 || !scrollEnabled
+    ? target
+    : playhead + remaining * (1 - Math.exp(-dt / 54));
+  const wanted = Math.round(playhead);
+  const candidate = cache.closest(wanted);
+  if (candidate && (displayed < 0 || Math.abs(candidate.index - wanted) < Math.abs(displayed - wanted))) {
+    drawFrame(candidate);
+  } else if (redraw && cache.frames.has(displayed)) {
+    drawFrame({ index: displayed, image: cache.frames.get(displayed) });
   }
-
-  if (drawnImage !== layout.image || drawnFrame !== tile) drawTile(layout, tile);
-  preview.dataset.frame = index;
-  preview.dataset.frameCount = highDetail ? motionFrameCount : layout.count;
+  if (playhead !== target) {
+    queueFrames();
+    scheduleRender();
+  } else {
+    lastRender = undefined;
+  }
 }
 
-function drawTile({ image, columns, rows }, tile) {
-  const width = image.naturalWidth / columns;
-  const height = image.naturalHeight / rows;
+function drawFrame({ index, image }) {
+  const bounds = preview.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  const scale = Math.min(devicePixelRatio || 1, dprLimit);
+  const width = Math.min(sourceWidth, Math.ceil(Math.max(bounds.width, bounds.height * sourceAspect) * scale));
+  const height = Math.round(width / sourceAspect);
   if (preview.width !== width || preview.height !== height) {
     preview.width = width;
     preview.height = height;
   }
-  previewContext.drawImage(image, (tile % columns) * width, Math.floor(tile / columns) * height, width, height, 0, 0, width, height);
-  drawnImage = image;
-  drawnFrame = tile;
-}
-
-async function loadDetailSheet(group, priority) {
-  if (loadingDetailSheet || group < 0 || group >= motionFrameCount / framesPerSheet
-      || detailSheets.has(group) || unavailableSheets.has(group)) return;
-  loadingDetailSheet = true;
-  const image = new Image();
-  image.fetchPriority = priority;
-  image.src = 'assets/watch-detail-sheets/' + group + '.webp';
-  try {
-    await image.decode();
-    detailSheets.set(group, { image, columns: 4, rows: 2 });
-    if (detailSheets.size > 3) detailSheets.delete(detailSheets.keys().next().value);
-  } catch {
-    unavailableSheets.add(group);
-  } finally {
-    loadingDetailSheet = false;
-  }
-  updatePreview();
-}
-
-function updateDetail(index) {
-  if (!framesPrepared || index === detailIndex) return;
-  clearTimeout(detailTimer);
-  detailIndex = index;
-  detail.hidden = index < 0 || shownDetail !== index;
-  if (index >= 0 && detail.hidden) {
-    // Let the lightweight preview handle continuous scrolling.
-    detailTimer = setTimeout(() => showDetail(index), 160);
-  }
-}
-
-async function showDetail(index) {
-  if (!detailFrames.has(index)) {
-    const image = new Image();
-    image.fetchPriority = 'high';
-    image.src = 'assets/watch-frames/' + index + '.webp';
-    detailFrames.set(index, image.decode().then(() => image.src));
-  }
-  try {
-    const url = await detailFrames.get(index);
-    if (index === detailIndex) {
-      detail.src = url;
-      shownDetail = index;
-      detail.hidden = false;
-    }
-  } catch {
-    detailFrames.delete(index);
-  }
+  previewContext.drawImage(image, 0, 0, width, height);
+  preview.dataset.frame = index;
+  preview.dataset.sourceWidth = image.width;
+  preview.dataset.sourceHeight = image.height;
+  displayed = index;
+  cache.displayed = index;
+  redraw = false;
 }
 
 frameObserver.observe(stage);
+new ResizeObserver(() => {
+  redraw = true;
+  scheduleRender();
+}).observe(preview);
 experienceLinks.forEach(link => {
   link.addEventListener('pointerenter', prepareFrames, { once: true });
   link.addEventListener('focus', prepareFrames, { once: true });
   link.addEventListener('click', prepareFrames, { once: true });
 });
 window.addEventListener('scroll', scheduleScroll, { passive: true });
-window.addEventListener('resize', scheduleScroll);
+window.addEventListener('resize', () => {
+  redraw = true;
+  scheduleRender();
+  scheduleScroll();
+});
 reducedMotion.addEventListener('change', updateMode);
 scrollToggle.addEventListener('click', () => {
   motionOverride = !motionOverride;
