@@ -16,9 +16,10 @@ class WatchFrameCache {
   }
 
   async prepare() {
+    let capabilityTimeout;
     try {
       if (typeof VideoDecoder === 'undefined' || typeof createImageBitmap === 'undefined') return;
-      const response = await fetch('assets/watch-index.json');
+      const response = await fetch('assets/watch-index.json', { signal: AbortSignal.timeout?.(4500) });
       if (!response.ok) return;
       this.source = await response.json();
       const config = {
@@ -28,7 +29,11 @@ class WatchFrameCache {
         codedHeight: this.source.height,
         optimizeForLatency: true,
       };
-      if (!(await VideoDecoder.isConfigSupported(config)).supported) return;
+      const support = await Promise.race([
+        VideoDecoder.isConfigSupported(config),
+        new Promise(resolve => { capabilityTimeout = setTimeout(resolve, 2500); }),
+      ]);
+      if (!support?.supported) return;
       this.decoder = new VideoDecoder({
         output: frame => this.finishDecode(frame),
         error: error => this.disableDecoder(error),
@@ -37,6 +42,7 @@ class WatchFrameCache {
     } catch {
       this.disableDecoder(new Error('Native packet decoder unavailable'));
     } finally {
+      clearTimeout(capabilityTimeout);
       this.ready = true;
       this.pump();
     }
