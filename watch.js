@@ -46,12 +46,19 @@ async function prepareVideo() {
     updatePreview();
   }).catch(() => {});
 
-  // Give the small preview a head start without holding up the full-quality video.
+  // A local copy avoids network requests in the middle of a scrub.
+  // Prioritize the preview first, with a short bound if that image is slow.
   let budget;
   await Promise.race([previewLoad, new Promise(resolve => { budget = setTimeout(resolve, 650); })]);
   clearTimeout(budget);
   video.preload = 'auto';
-  video.src = video.dataset.src;
+  try {
+    const response = await fetch(video.dataset.src);
+    if (!response.ok) throw new Error('Watch video request failed');
+    video.src = URL.createObjectURL(await response.blob());
+  } catch {
+    video.src = video.dataset.src;
+  }
 }
 
 const chapterButtons = chapters.map((chapter, index) => {
