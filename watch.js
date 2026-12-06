@@ -55,13 +55,17 @@ function prepareFrames() {
   updatePreview();
 
   loadSheet('assets/watch-preview.webp', 6, 3, 17).catch(() => {});
-  loadSheet('assets/watch-scroll.webp', 12, 10, motionFrameCount).catch(() => {
-    status.textContent = 'Use the chapter buttons to explore watch details.';
-  });
+  loadSheet('assets/watch-scroll.webp', 12, 10, motionFrameCount)
+    .catch(() => {})
+    .then(() => loadSheet('assets/watch-scroll-detailed.webp', 12, 10, motionFrameCount, 'low'))
+    .catch(() => {
+      if (!sheetLayout) status.textContent = 'Use the chapter buttons to explore watch details.';
+    });
 }
 
-async function loadSheet(path, columns, rows, count) {
+async function loadSheet(path, columns, rows, count, priority = 'auto') {
   const image = new Image();
+  image.fetchPriority = priority;
   image.src = path;
   await image.decode();
   if (sheetLayout && count < sheetLayout.count) return;

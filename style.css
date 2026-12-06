@@ -223,6 +223,9 @@ footer p { margin: 0; font-size: 12px; }
 
 @media (max-width: 720px) {
   .tour.is-scrollable { height: 385svh; }
+  .watch-view :is(#watch-preview, #watch-detail) { aspect-ratio: 4 / 3; object-fit: cover; }
+  .watch-view #watch-preview { background-size: cover; }
+  .is-scrollable .watch-view :is(#watch-preview, #watch-detail) { width: min(100%, calc(100cqh * 4 / 3)); }
   .stage {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto auto auto;
