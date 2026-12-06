@@ -114,19 +114,19 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
   display: grid;
   place-items: center;
 }
-.watch-view video, #watch-preview, #watch-detail { grid-area: 1 / 1; display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: #080807; }
+#watch-preview, #watch-detail { grid-area: 1 / 1; display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid var(--line); background: #080807; }
 .is-scrollable .watch-view { container-type: size; }
 #watch-preview {
   z-index: 1;
   pointer-events: none;
-  background-image: var(--preview-sheet);
-  background-size: 600% 300%;
-  background-position: var(--preview-x) var(--preview-y);
+  background-image: var(--preview-sheet, url('assets/poster.jpg'));
+  background-size: var(--preview-size, contain);
+  background-position: var(--preview-x, center) var(--preview-y, center);
   background-repeat: no-repeat;
 }
 #watch-detail { z-index: 2; height: auto; pointer-events: none; }
 .watch-view [hidden] { display: none; }
-.is-scrollable .watch-view :is(video, #watch-preview, #watch-detail) { width: min(100%, calc(100cqh * 16 / 9)); }
+.is-scrollable .watch-view :is(#watch-preview, #watch-detail) { width: min(100%, calc(100cqh * 16 / 9)); }
 #status { position: absolute; z-index: 3; bottom: 0; left: 0; margin: 0; background: var(--stage); color: var(--gold); font-size: 12px; }
 .story { grid-area: story; align-self: center; }
 .story h2 { font-size: clamp(34px, 4.2vw, 70px); }
@@ -134,7 +134,8 @@ h1 em, h2 em { font-weight: inherit; color: var(--gold); }
 .feature { margin-top: 22px; padding-left: 14px; border-left: 1px solid var(--gold); }
 .feature strong { color: var(--gold); font: 21px var(--serif); }
 .feature p { margin: 4px 0 0; font-size: 13px; }
-.step-controls { display: flex; gap: 8px; margin-top: 20px; }
+.step-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.original-video { padding: 6px; color: var(--gold); font-size: 11px; }
 .step-controls button {
   width: 44px;
   height: 44px;
@@ -251,9 +252,14 @@ footer p { margin: 0; font-size: 12px; }
   .is-scrollable .feature { display: none; }
   .is-scrollable .step-controls button { width: 38px; height: 38px; }
 }
-@media (max-height: 420px), (prefers-reduced-motion: reduce) {
-  .stage { position: relative; height: auto; min-height: 100svh; grid-template-rows: auto; }
-  .watch-view :is(video, #watch-preview, #watch-detail) { width: min(100%, calc(65svh * 16 / 9)); height: auto; }
+.tour:not(.is-scrollable) .stage { position: relative; height: auto; min-height: 100svh; grid-template-rows: auto; }
+.tour:not(.is-scrollable) .watch-view :is(#watch-preview, #watch-detail) { width: min(100%, calc(65svh * 16 / 9)); height: auto; }
+#scroll-toggle { width: auto; padding-inline: 12px; border-radius: 0; }
+#scroll-toggle[aria-pressed="true"] { border-color: var(--gold); }
+@media (max-height: 420px) {
+  .is-scrollable .stage { padding-bottom: 8px; gap: 4px; }
+  .is-scrollable #description, .is-scrollable .feature { display: none; }
+  .is-scrollable .chapter-nav button { min-height: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

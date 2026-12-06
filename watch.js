@@ -8,7 +8,6 @@ const chapters=[
 const tour = document.querySelector('.tour');
 const stage = document.querySelector('.stage');
 const experienceLinks = document.querySelectorAll('a[href="#experience"]');
-const video = document.querySelector('#watch');
 const status = document.querySelector('#status');
 const preview = document.querySelector('#watch-preview');
 const detail = document.querySelector('#watch-detail');
@@ -18,17 +17,17 @@ const chapterNav = document.querySelector('.chapter-nav');
 const story = document.querySelector('.story-copy');
 const previous = document.querySelector('#prev');
 const next = document.querySelector('#next');
-const scrollMode = matchMedia('(min-height: 421px) and (prefers-reduced-motion: no-preference)');
+const scrollToggle = document.querySelector('#scroll-toggle');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lastFrame = Number(timeline.max);
-const fps = 24;
 let frame = -1;
-let requestedFrame;
-let videoPrepared = false;
-let previewReady = false;
+let framesPrepared = false;
+let sheetLayout;
+let scrollEnabled = false;
+let motionOverride = false;
 let detailTimer;
 let idleTimer;
 let moving = false;
-let fullQuality = false;
 let detailIndex = -1;
 let shownDetail = -1;
 const detailFrames = new Map();
@@ -36,52 +35,30 @@ let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
 
-const videoObserver = new IntersectionObserver(entries => {
-  if (entries.some(entry => entry.intersectionRatio >= .25)) prepareVideo();
-}, { threshold: .25 });
+const frameObserver = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.intersectionRatio >= .15)) prepareFrames();
+}, { threshold: .15 });
 
-async function prepareVideo() {
-  if (videoPrepared) return;
-  videoPrepared = true;
-  videoObserver.disconnect();
+function prepareFrames() {
+  if (framesPrepared) return;
+  framesPrepared = true;
+  frameObserver.disconnect();
   updatePreview();
 
-  const sheet = new Image();
-  sheet.fetchPriority = 'high';
-  sheet.src = 'assets/watch-preview.webp';
-  sheet.decode().then(() => {
-    previewReady = true;
-    preview.style.setProperty('--preview-sheet', 'url(' + sheet.src + ')');
-    updatePreview();
-  }).catch(() => {});
-
-  // Load every motion frame in a small file first, then switch to the original.
-  const motionUrl = 'assets/watch-motion-preview.mp4';
-  video.preload = 'auto';
-  try {
-    loadVideo(await fetchVideo(motionUrl, 'high'), false);
-  } catch {
-    loadVideo(motionUrl, false);
-  }
-
-  try {
-    loadVideo(await fetchVideo(video.dataset.src, 'low'), true);
-  } catch {
-    // The smaller motion video stays available if the original cannot load.
-  }
+  loadSheet('assets/watch-preview.webp', 6, 3, 17).catch(() => {});
+  loadSheet('assets/watch-scroll.webp', 12, 10, 120).catch(() => {
+    status.textContent = 'Use the chapter buttons to explore watch details.';
+  });
 }
 
-async function fetchVideo(url, priority) {
-  const response = await fetch(url, { priority });
-  if (!response.ok) throw new Error('Watch video request failed');
-  return URL.createObjectURL(await response.blob());
-}
-
-function loadVideo(url, original) {
-  if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
-  fullQuality = original;
-  requestedFrame = undefined;
-  video.src = url;
+async function loadSheet(path, columns, rows, count) {
+  const image = new Image();
+  image.src = path;
+  await image.decode();
+  if (sheetLayout && count < sheetLayout.count) return;
+  sheetLayout = { columns, rows, count };
+  preview.style.setProperty('--preview-sheet', 'url(' + JSON.stringify(image.src) + ')');
+  preview.style.setProperty('--preview-size', columns * 100 + '% ' + rows * 100 + '%');
   updatePreview();
 }
 
@@ -104,8 +81,8 @@ function scrollDistance() {
 }
 
 function jumpTo(position) {
-  prepareVideo();
-  if (scrollMode.matches) {
+  prepareFrames();
+  if (scrollEnabled) {
     const top = window.scrollY + tour.getBoundingClientRect().top;
     window.scrollTo({ top: top + position / lastFrame * scrollDistance(), behavior: 'instant' });
   }
@@ -114,7 +91,7 @@ function jumpTo(position) {
 
 function syncScroll() {
   scrollUpdate = 0;
-  if (!scrollMode.matches) return;
+  if (!scrollEnabled) return;
   const progress = -tour.getBoundingClientRect().top / scrollDistance();
   updateFrame(Math.max(0, Math.min(lastFrame, Math.round(progress * lastFrame))));
 }
@@ -124,14 +101,17 @@ function scheduleScroll() {
 }
 
 function updateMode() {
-  tour.classList.toggle('is-scrollable', scrollMode.matches);
+  scrollEnabled = !reducedMotion.matches || motionOverride;
+  scrollToggle.hidden = !reducedMotion.matches;
+  scrollToggle.setAttribute('aria-pressed', String(motionOverride));
+  tour.classList.toggle('is-scrollable', scrollEnabled);
   syncScroll();
 }
 
 function updateFrame(position) {
   if (position === frame) return;
   frame = position;
-  if (videoPrepared) {
+  if (framesPrepared) {
     moving = true;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
@@ -147,7 +127,7 @@ function updateFrame(position) {
 
   const index = chapters.findLastIndex(chapter => frame >= chapter.frame);
   if (index !== currentChapter) {
-    const animate = currentChapter >= 0 && scrollMode.matches;
+    const animate = currentChapter >= 0 && !reducedMotion.matches;
     const chapter = chapters[index];
     currentChapter = index;
     document.querySelector('#chapter').textContent = chapter.number + ' / ' + chapter.name;
@@ -169,23 +149,21 @@ function updateFrame(position) {
       );
     }
   }
-  seekFrame();
   updatePreview();
 }
 
 function updatePreview() {
-  const frameReady = frame === requestedFrame
-    && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
-    && !video.seeking;
-  updateDetail(moving || (fullQuality && frameReady) ? -1 : Math.round(frame / 30));
-  preview.hidden = !previewReady || frameReady || frame === 0 && requestedFrame === undefined;
-  const index = Math.round(frame / 15);
-  preview.style.setProperty('--preview-x', (index % 6) * 20 + '%');
-  preview.style.setProperty('--preview-y', Math.floor(index / 6) * 50 + '%');
+  updateDetail(moving ? -1 : Math.round(frame / 30));
+  if (!sheetLayout) return;
+  const { columns, rows, count } = sheetLayout;
+  const index = Math.round(frame / lastFrame * (count - 1));
+  preview.dataset.frame = index;
+  preview.style.setProperty('--preview-x', (index % columns) / (columns - 1) * 100 + '%');
+  preview.style.setProperty('--preview-y', Math.floor(index / columns) / (rows - 1) * 100 + '%');
 }
 
 function updateDetail(index) {
-  if (!videoPrepared || index === detailIndex) return;
+  if (!framesPrepared || index === detailIndex) return;
   clearTimeout(detailTimer);
   detailIndex = index;
   detail.hidden = index < 0 || shownDetail !== index;
@@ -214,39 +192,19 @@ async function showDetail(index) {
   }
 }
 
-function seekFrame() {
-  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking || video.error) return;
-  if (frame === requestedFrame) return;
-  if (requestedFrame === undefined && frame === 0) {
-    requestedFrame = 0;
-    return;
-  }
-  requestedFrame = frame;
-  // Seek inside the frame to avoid landing on its preceding timestamp boundary.
-  video.currentTime = (frame + .25) / fps;
-}
-
-function frameReady() {
-  status.textContent = '';
-  seekFrame();
-  updatePreview();
-}
-
-video.addEventListener('loadeddata', frameReady);
-video.addEventListener('seeked', frameReady);
-video.addEventListener('error', () => {
-  status.textContent = 'Showing watch previews.';
-  updatePreview();
-});
-videoObserver.observe(stage);
+frameObserver.observe(stage);
 experienceLinks.forEach(link => {
-  link.addEventListener('pointerenter', prepareVideo, { once: true });
-  link.addEventListener('focus', prepareVideo, { once: true });
-  link.addEventListener('click', prepareVideo, { once: true });
+  link.addEventListener('pointerenter', prepareFrames, { once: true });
+  link.addEventListener('focus', prepareFrames, { once: true });
+  link.addEventListener('click', prepareFrames, { once: true });
 });
 window.addEventListener('scroll', scheduleScroll, { passive: true });
 window.addEventListener('resize', scheduleScroll);
-scrollMode.addEventListener('change', updateMode);
+reducedMotion.addEventListener('change', updateMode);
+scrollToggle.addEventListener('click', () => {
+  motionOverride = !motionOverride;
+  updateMode();
+});
 timeline.addEventListener('input', () => jumpTo(Number(timeline.value)));
 previous.addEventListener('click', () => jumpTo(chapters[currentChapter - 1].frame));
 next.addEventListener('click', () => jumpTo(chapters[currentChapter + 1].frame));

@@ -6,8 +6,8 @@
   <title>AUREON — The art of time</title>
   <link rel="preload" as="image" href="assets/hero-placeholder.webp" fetchpriority="high">
   <link rel="preload" as="image" href="assets/hero.webp">
-  <link rel="stylesheet" href="style.css?v=7">
-  <script src="watch.js?v=7" defer></script>
+  <link rel="stylesheet" href="style.css?v=8">
+  <script src="watch.js?v=8" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -30,8 +30,7 @@
     <section class="tour" id="experience" aria-label="Explore the watch">
       <div class="stage">
         <div class="watch-view">
-          <video id="watch" muted playsinline preload="none" poster="assets/poster.jpg" aria-label="Mechanical watch animation" data-src="assets/watch.mp4"></video>
-          <div id="watch-preview" aria-hidden="true" hidden></div>
+          <div id="watch-preview" role="img" aria-label="Mechanical watch animation"></div>
           <img id="watch-detail" alt="" width="1920" height="1080" hidden>
           <p id="status" role="status"></p>
         </div>
@@ -48,6 +47,8 @@
           <div class="step-controls">
             <button id="prev" type="button" aria-label="Previous chapter" disabled>←</button>
             <button id="next" type="button" aria-label="Next chapter">→</button>
+            <a class="original-video" href="assets/watch.mp4" target="_blank" rel="noopener">1080p video ↗</a>
+            <button id="scroll-toggle" type="button" aria-pressed="false" hidden>Scroll animation</button>
           </div>
         </div>
         <div class="chapter-nav" role="group" aria-label="Watch chapters"></div>
