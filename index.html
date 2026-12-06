@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AUREON — The art of time</title>
   <link rel="preload" as="image" href="assets/hero.webp" fetchpriority="high">
-  <link rel="stylesheet" href="style.css">
-  <script src="watch.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script src="watch.js?v=3" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -30,6 +30,7 @@
       <div class="stage">
         <div class="watch-view">
           <video id="watch" muted playsinline preload="none" poster="assets/poster.jpg" aria-label="Mechanical watch animation" data-src="assets/watch.mp4"></video>
+          <img id="watch-preview" alt="" width="1920" height="1080" hidden>
           <p id="status" role="status"></p>
         </div>
         <div class="story">

@@ -10,6 +10,7 @@ const stage = document.querySelector('.stage');
 const experienceLinks = document.querySelectorAll('a[href="#experience"]');
 const video = document.querySelector('#watch');
 const status = document.querySelector('#status');
+const preview = document.querySelector('#watch-preview');
 const timeline = document.querySelector('#scrub');
 const percent = document.querySelector('#percent');
 const chapterNav = document.querySelector('.chapter-nav');
@@ -23,6 +24,9 @@ let frame = -1;
 let requestedFrame;
 let seekTimeout;
 let videoRecovery;
+let previewTimeout;
+let waitingForFrame = false;
+const previewFrames = new Map();
 let currentChapter = -1;
 let scrollUpdate = 0;
 let transition;
@@ -116,6 +120,31 @@ function updateFrame(position) {
     }
   }
   seekFrame();
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.seeking) {
+    if (waitingForFrame) showPreview();
+    else if (!previewTimeout) previewTimeout = setTimeout(showPreview, 150);
+  }
+}
+
+async function showPreview() {
+  previewTimeout = undefined;
+  if (!video.hasAttribute('src')) return;
+  waitingForFrame = true;
+  const index = Math.round(frame / 30);
+  if (!previewFrames.has(index)) {
+    const image = new Image();
+    image.src = 'assets/watch-frames/' + index + '.webp';
+    previewFrames.set(index, image.decode().then(() => image.src));
+  }
+  try {
+    const url = await previewFrames.get(index);
+    if (waitingForFrame && index === Math.round(frame / 30)) {
+      preview.src = url;
+      preview.hidden = false;
+    }
+  } catch {
+    previewFrames.delete(index);
+  }
 }
 
 function seekFrame() {
@@ -155,7 +184,7 @@ async function recoverVideo() {
     await videoRecovery;
   } catch {
     videoRecovery = undefined;
-    status.textContent = 'The watch animation could not load. Please refresh to try again.';
+    status.textContent = 'Showing watch previews.';
   }
 }
 
@@ -163,6 +192,12 @@ function frameReady() {
   clearTimeout(seekTimeout);
   status.textContent = '';
   seekFrame();
+  if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    clearTimeout(previewTimeout);
+    previewTimeout = undefined;
+    waitingForFrame = false;
+    preview.hidden = true;
+  }
 }
 
 video.addEventListener('loadeddata', frameReady);
@@ -170,7 +205,7 @@ video.addEventListener('seeked', frameReady);
 video.addEventListener('error', () => {
   clearTimeout(seekTimeout);
   if (!videoRecovery) recoverVideo();
-  else status.textContent = 'The watch animation could not load. Please refresh to try again.';
+  else status.textContent = 'Showing watch previews.';
 });
 videoObserver.observe(stage);
 experienceLinks.forEach(link => {
